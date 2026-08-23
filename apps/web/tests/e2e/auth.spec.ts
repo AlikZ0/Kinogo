@@ -33,7 +33,8 @@ test.describe('accounts', () => {
     await visit(page, '/')
     await page.locator('header').getByRole('button', { expanded: false }).last().click()
     await page.getByRole('menuitem', { name: 'Sign out' }).click()
-    await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible()
+    // Scoped to the header: the mobile bottom nav carries its own Sign in link.
+    await expect(page.locator('header').getByRole('link', { name: 'Sign in' })).toBeVisible()
   })
 
   test('shows the password policy as you type', async ({ page }) => {

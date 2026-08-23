@@ -52,8 +52,14 @@ test.describe('consent manager', () => {
     // Essential storage cannot be switched off.
     await expect(dialog.getByText('Always on')).toBeVisible()
 
-    // Withdraw advertising consent and save.
-    await dialog.getByLabel('Allow Advertising').uncheck()
+    /*
+     * Withdraw advertising consent and save. The switch is a visually hidden
+     * checkbox inside its label, so click the label the way a viewer would —
+     * the input itself has no clickable box of its own.
+     */
+    const advertising = dialog.getByLabel('Allow Advertising')
+    await dialog.locator('label:has(input[aria-label="Allow Advertising"])').click()
+    await expect(advertising).not.toBeChecked()
     await dialog.getByRole('button', { name: 'Save preferences' }).click()
     await expect(dialog).toBeHidden()
 
