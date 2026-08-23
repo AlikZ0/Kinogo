@@ -1,15 +1,12 @@
 <script setup lang="ts">
 import type { MovieSummary } from '@streambox/types'
 
-const props = withDefaults(
-  defineProps<{
-    title: string
-    items: MovieSummary[]
-    to?: string
-    loading?: boolean
-  }>(),
-  {},
-)
+defineProps<{
+  title: string
+  items: MovieSummary[]
+  to?: string
+  loading?: boolean
+}>()
 
 const scroller = ref<HTMLElement | null>(null)
 

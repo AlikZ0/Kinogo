@@ -1,0 +1,41 @@
+# ===========================================================================
+# Development dependencies only.
+#
+#   docker compose -f docker-compose.dev.yml up -d
+#   pnpm db:migrate && pnpm db:seed && pnpm dev
+#
+# The apps run on the host with hot reload; only Postgres and Redis are
+# containerised.
+# ===========================================================================
+
+name: streambox-dev
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-streambox}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-streambox}
+      POSTGRES_DB: ${POSTGRES_DB:-streambox}
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - postgres-dev-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-streambox}']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - '${REDIS_PORT:-6379}:6379'
+    volumes:
+      - redis-dev-data:/data
+
+volumes:
+  postgres-dev-data:
+  redis-dev-data:

@@ -9,11 +9,16 @@ export const passwordSchema = z
   .regex(/[A-Z]/, 'Password must contain an uppercase letter')
   .regex(/[0-9]/, 'Password must contain a digit')
 
+/**
+ * Trim and lower-case *before* validating: a pasted address often carries
+ * surrounding whitespace, and rejecting it as malformed would be a bad
+ * experience rather than a real validation failure.
+ */
 export const emailSchema = z
   .string()
-  .email('Enter a valid email address')
-  .max(254)
+  .max(320)
   .transform((v) => v.trim().toLowerCase())
+  .pipe(z.string().email('Enter a valid email address').max(254))
 
 export const registerSchema = z.object({
   email: emailSchema,

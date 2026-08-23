@@ -2,6 +2,7 @@
 import js from '@eslint/js'
 import tseslint from 'typescript-eslint'
 import vue from 'eslint-plugin-vue'
+import vueParser from 'vue-eslint-parser'
 
 export default tseslint.config(
   {
@@ -20,6 +21,20 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   ...vue.configs['flat/recommended'],
+  {
+    // `<script setup lang="ts">` needs the TypeScript parser nested inside the
+    // Vue SFC parser, otherwise every type annotation is a syntax error.
+    files: ['**/*.vue'],
+    languageOptions: {
+      parser: vueParser,
+      parserOptions: {
+        parser: tseslint.parser,
+        extraFileExtensions: ['.vue'],
+        sourceType: 'module',
+        ecmaVersion: 'latest',
+      },
+    },
+  },
   {
     languageOptions: {
       globals: {
@@ -57,6 +72,9 @@ export default tseslint.config(
       ],
       '@typescript-eslint/consistent-type-imports': 'off',
       'vue/multi-word-component-names': 'off',
+      // Optional props are expressed with `?` in TypeScript; demanding a
+      // runtime default for them just adds noise.
+      'vue/require-default-prop': 'off',
       'vue/max-attributes-per-line': 'off',
       'vue/singleline-html-element-content-newline': 'off',
       'vue/html-self-closing': 'off',

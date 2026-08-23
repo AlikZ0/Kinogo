@@ -1,5 +1,5 @@
 import { QUALITY_HEIGHT, QUALITY_LABEL, type QualityOption, type SubtitleTrack } from '@streambox/types'
-import { hmac } from '../../lib/crypto.js'
+import { createHash } from 'node:crypto'
 import type { PlaybackRequest, VideoAsset, VideoProviderConfig } from './types.js'
 
 export const QUALITY_ORDER = ['Q360', 'Q480', 'Q720', 'Q1080'] as const
@@ -56,11 +56,17 @@ export function buildQualityOptions(request: PlaybackRequest): QualityOption[] {
 }
 
 /**
- * HMAC-signed CDN URL: `?exp=<unix>&sig=<hmac>`.
+ * Signed CDN URL, in the exact format nginx's `secure_link` module verifies:
  *
- * The edge (see infra/nginx) validates the signature, so the manifest URL is
- * useless once it expires and cannot be shared as a permanent hotlink.
- * The signing key never leaves the server.
+ *   ?expires=<unix>&md5=<base64url(md5(expires + path + cid + secret))>
+ *
+ * The digest string puts the secret *last*, which is nginx's documented recipe
+ * and avoids the length-extension shape of a secret-prefixed digest. The edge
+ * (see infra/nginx/nginx.conf) therefore rejects expired or tampered links
+ * before they ever reach storage, and the signing key never leaves the server.
+ *
+ * Point `VIDEO_CDN_BASE_URL` at a CDN with its own signing scheme and implement
+ * it in a VideoProvider instead — this helper is for the nginx origin.
  */
 export function signCdnUrl(
   path: string,
@@ -68,14 +74,27 @@ export function signCdnUrl(
   extra: { clientHash?: string | null } = {},
 ): { url: string; expiresAt: Date } {
   const expiresAt = new Date(Date.now() + config.urlTtlSeconds * 1000)
-  const exp = Math.floor(expiresAt.getTime() / 1000)
+  const expires = Math.floor(expiresAt.getTime() / 1000)
   const base = config.cdnBaseUrl.replace(/\/+$/, '')
   const normalisedPath = path.startsWith('/') ? path : `/${path}`
-  const payload = `${normalisedPath}:${exp}:${extra.clientHash ?? 'anon'}`
-  const signature = hmac(payload, config.signingKey).slice(0, 40)
-  const query = new URLSearchParams({ exp: String(exp), sig: signature })
-  if (extra.clientHash) query.set('cid', extra.clientHash)
+  // Bind the link to one viewer when we have a pseudonymous id for them.
+  const cid = extra.clientHash ?? ''
+
+  const digest = md5Base64Url(`${expires}${normalisedPath}${cid}${config.signingKey}`)
+  const query = new URLSearchParams({ expires: String(expires), md5: digest })
+  if (cid) query.set('cid', cid)
+
   return { url: `${base}${normalisedPath}?${query.toString()}`, expiresAt }
+}
+
+/** nginx expects base64url without padding. */
+function md5Base64Url(value: string): string {
+  return createHash('md5')
+    .update(value)
+    .digest('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '')
 }
 
 /** True for values already pointing at an absolute, externally hosted asset. */

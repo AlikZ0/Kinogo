@@ -12,5 +12,15 @@ export default defineConfig({
   dts: false,
   // Workspace packages ship TypeScript sources, so they must be bundled in.
   noExternal: [/^@streambox\//],
-  external: ['@prisma/client', '.prisma/client', '@node-rs/argon2'],
+  /*
+   * Native or dynamically-loaded packages must stay external: bundling them
+   * either breaks the native binding lookup or the lazy `import()`.
+   */
+  external: [
+    '@prisma/client',
+    '.prisma/client',
+    '@node-rs/argon2',
+    '@aws-sdk/client-s3',
+    'nodemailer',
+  ],
 })

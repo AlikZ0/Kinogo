@@ -6,7 +6,7 @@ import type { VideoProvider, VideoProviderConfig } from './types.js'
 export * from './types.js'
 export { MockVideoProvider } from './MockVideoProvider.js'
 export { CloudVideoProvider } from './CloudVideoProvider.js'
-export { QUALITY_ORDER, qualityRank, selectAsset } from './shared.js'
+export { QUALITY_ORDER, qualityRank, selectAsset, signCdnUrl } from './shared.js'
 
 export function videoConfigFromEnv(env: Env): VideoProviderConfig {
   return {

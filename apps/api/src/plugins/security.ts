@@ -74,12 +74,16 @@ export default fp(
       keyGenerator: (request) =>
         request.auth?.userId ?? pseudonymise(request.ip, env.ANALYTICS_SALT) ?? request.ip,
       allowList: (request) => request.url === '/health' || request.url === '/health/ready',
+      /*
+       * The builder's result is thrown as the error, so it must carry
+       * `statusCode` — without it the central handler cannot tell a throttled
+       * request from an internal failure and would answer 500.
+       */
       errorResponseBuilder: (_request, context) => ({
-        error: {
-          code: 'RATE_LIMITED',
-          message: `Too many requests — retry in ${Math.ceil(context.ttl / 1000)}s`,
-          errorId: 'rate-limit',
-        },
+        statusCode: 429,
+        code: 'RATE_LIMITED',
+        error: 'Too Many Requests',
+        message: `Too many requests — retry in ${Math.ceil(context.ttl / 1000)}s`,
       }),
     })
 

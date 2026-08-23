@@ -14,7 +14,13 @@ const consent = useConsentStore()
     <AppFooter />
     <MobileNav />
 
-    <ConsentBanner v-if="consent.showBanner" />
-    <ConsentPreferences v-if="consent.preferencesOpen" />
+    <!--
+      Client-only on purpose: these depend on a per-visitor cookie, and the
+      surrounding HTML is edge-cached, so they must never be baked into it.
+    -->
+    <ClientOnly>
+      <ConsentBanner v-if="consent.showBanner" />
+      <ConsentPreferences v-if="consent.preferencesOpen" />
+    </ClientOnly>
   </div>
 </template>

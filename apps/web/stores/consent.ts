@@ -30,6 +30,31 @@ export const useConsentStore = defineStore('consent', () => {
   const advertising = ref(cookie.value?.advertising ?? !required)
   const preferencesOpen = ref(false)
 
+  /**
+   * Re-reads the decision straight from `document.cookie`.
+   *
+   * `useCookie` is backed by `useState`, which hydrates from the SSR payload —
+   * and pages are edge-cached (see `routeRules`), so that payload can come from
+   * a render made for a *different* visitor. Reading the real cookie on the
+   * client is what keeps a returning viewer from being asked again.
+   */
+  function hydrateFromDocument() {
+    if (import.meta.server || typeof document === 'undefined') return
+    const entry = document.cookie
+      .split(';')
+      .map((part) => part.trim())
+      .find((part) => part.startsWith(`${COOKIE_NAMES.consent}=`))
+    if (!entry) return
+    try {
+      const parsed = JSON.parse(decodeURIComponent(entry.slice(COOKIE_NAMES.consent.length + 1)))
+      analytics.value = parsed.analytics === true
+      advertising.value = parsed.advertising === true
+      decided.value = true
+    } catch {
+      // A malformed cookie is treated as no decision at all.
+    }
+  }
+
   const showBanner = computed(() => required && !decided.value)
   const canUseAnalytics = computed(() => !required || analytics.value)
   const canUseAdvertising = computed(() => !required || advertising.value)
@@ -87,6 +112,7 @@ export const useConsentStore = defineStore('consent', () => {
     canUseAnalytics,
     canUseAdvertising,
     header,
+    hydrateFromDocument,
     acceptAll,
     rejectNonEssential,
     savePreferences,

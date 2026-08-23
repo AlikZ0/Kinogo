@@ -15,7 +15,16 @@ const { data, error } = await useAsyncData(`movie-${slug.value}`, () =>
 )
 
 if (error.value) {
-  throw createError({ statusCode: 404, statusMessage: 'Title not found', fatal: true })
+  /*
+   * Report the real reason. Treating every failure as "not found" hides
+   * throttling and outages behind a misleading 404.
+   */
+  const status = (error.value as { statusCode?: number }).statusCode ?? 500
+  throw createError({
+    statusCode: status,
+    statusMessage: status === 404 ? 'Title not found' : 'This title could not be loaded',
+    fatal: true,
+  })
 }
 
 const movie = computed(() => data.value?.movie ?? null)
