@@ -5,7 +5,7 @@ test.describe('premium', () => {
   test('lists both plans with the advertising explanation', async ({ page }) => {
     await visit(page, '/premium')
     await acceptAllConsent(page)
-    await expect(page.getByRole('heading', { name: 'Free' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Free', exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Premium', exact: true })).toBeVisible()
     await expect(page.getByText(/How advertising works on the free plan/i)).toBeVisible()
   })
@@ -30,7 +30,7 @@ test.describe('premium', () => {
     await page.fill('#email', email)
     await page.fill('#password', 'Str0ngPassword!')
     await page.getByLabel(/I agree to the/).check()
-    await page.getByRole('button', { name: 'Create account' }).click()
+    await page.getByRole('main').getByRole('button', { name: 'Create account' }).click()
     await page.waitForURL('/')
 
     await visit(page, '/premium')

@@ -19,7 +19,7 @@ if (error.value) {
    * Report the real reason. Treating every failure as "not found" hides
    * throttling and outages behind a misleading 404.
    */
-  const status = (error.value as { statusCode?: number }).statusCode ?? 500
+  const status = toApiStatus(error.value)
   throw createError({
     statusCode: status,
     statusMessage: status === 404 ? 'Title not found' : 'This title could not be loaded',

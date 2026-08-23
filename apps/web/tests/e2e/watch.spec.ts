@@ -27,11 +27,13 @@ test.describe('player', () => {
   })
 
   test('requests no ad for a premium viewer', async ({ page }) => {
-    const adRequests = trackAdRequests(page)
     await visit(page, '/')
     await acceptAllConsent(page)
     await signIn(page, ACCOUNTS.premiumViewer)
 
+    // Tracking starts only now: the anonymous visit above is legitimately
+    // served ads, and would mask the assertion.
+    const adRequests = trackAdRequests(page)
     await visit(page, '/watch/cinders-of-arcadia')
     await page.waitForTimeout(4000)
     expect(adRequests).toHaveLength(0)

@@ -5,67 +5,84 @@ import type { ConsentState } from '@streambox/types'
 /**
  * Consent Manager state.
  *
- * The decision is stored in a first-party cookie so SSR already knows whether
- * advertising scripts may load, and mirrored to the API for a durable record.
- * Nothing advertising-related is loaded before `advertising` is true.
+ * The decision is kept in a first-party cookie and mirrored to the API for a
+ * durable record. Nothing advertising-related is requested or loaded before
+ * `advertising` is true.
  */
 export const useConsentStore = defineStore('consent', () => {
   const config = useRuntimeConfig()
   const required = config.public.consentRequired
 
-  const cookie = useCookie<{ analytics: boolean; advertising: boolean; version: number } | null>(
-    COOKIE_NAMES.consent,
-    {
-      default: () => null,
-      sameSite: 'lax',
-      maxAge: 180 * 86_400,
-      path: '/',
-      // Readable by the browser on purpose — the banner needs it pre-hydration.
-      httpOnly: false,
-    },
-  )
-
-  const decided = ref(Boolean(cookie.value))
-  const analytics = ref(cookie.value?.analytics ?? !required)
-  const advertising = ref(cookie.value?.advertising ?? !required)
+  /*
+   * The decision lives in a first-party cookie that this store reads and writes
+   * through `document.cookie` directly — deliberately *not* through
+   * `useCookie`.
+   *
+   * `useCookie` is backed by `useState`, which hydrates from the SSR payload.
+   * Pages are edge-cached (see `routeRules`), so that payload can come from a
+   * render made for a visitor who had no cookie; Nuxt would then flush that
+   * `null` back and *delete* a real visitor's consent. Reading and writing the
+   * cookie ourselves removes that whole class of bug.
+   *
+   * The server side needs no copy: the consent banner is client-only, and the
+   * API reads consent from the request header or cookie on every call.
+   */
+  const decided = ref(false)
+  const analytics = ref(!required)
+  const advertising = ref(!required)
   const preferencesOpen = ref(false)
 
-  /**
-   * Re-reads the decision straight from `document.cookie`.
-   *
-   * `useCookie` is backed by `useState`, which hydrates from the SSR payload —
-   * and pages are edge-cached (see `routeRules`), so that payload can come from
-   * a render made for a *different* visitor. Reading the real cookie on the
-   * client is what keeps a returning viewer from being asked again.
-   */
-  function hydrateFromDocument() {
-    if (import.meta.server || typeof document === 'undefined') return
+  function readCookie(): { analytics: boolean; advertising: boolean; version: number } | null {
+    if (import.meta.server || typeof document === 'undefined') return null
     const entry = document.cookie
       .split(';')
       .map((part) => part.trim())
       .find((part) => part.startsWith(`${COOKIE_NAMES.consent}=`))
-    if (!entry) return
+    if (!entry) return null
     try {
       const parsed = JSON.parse(decodeURIComponent(entry.slice(COOKIE_NAMES.consent.length + 1)))
-      analytics.value = parsed.analytics === true
-      advertising.value = parsed.advertising === true
-      decided.value = true
+      return {
+        analytics: parsed.analytics === true,
+        advertising: parsed.advertising === true,
+        version: Number(parsed.version) || 1,
+      }
     } catch {
-      // A malformed cookie is treated as no decision at all.
+      // A malformed cookie counts as no decision at all.
+      return null
     }
+  }
+
+  function writeCookie(state: { analytics: boolean; advertising: boolean; version: number }) {
+    if (import.meta.server || typeof document === 'undefined') return
+    const value = encodeURIComponent(JSON.stringify(state))
+    document.cookie = `${COOKIE_NAMES.consent}=${value}; path=/; max-age=${180 * 86_400}; samesite=lax`
+  }
+
+  /**
+   * Loads the decision from the cookie. Called from a client plugin before the
+   * first render, so a returning visitor is never asked twice.
+   */
+  function hydrateFromDocument() {
+    const stored = readCookie()
+    if (!stored) return
+    analytics.value = stored.analytics
+    advertising.value = stored.advertising
+    decided.value = true
   }
 
   const showBanner = computed(() => required && !decided.value)
   const canUseAnalytics = computed(() => !required || analytics.value)
   const canUseAdvertising = computed(() => !required || advertising.value)
 
-  /** Compact header form sent with every API request. */
+  /** Compact header sent with every API request. */
   const header = computed(
     () => `analytics=${analytics.value ? 1 : 0},advertising=${advertising.value ? 1 : 0}`,
   )
 
   async function persist() {
-    cookie.value = { analytics: analytics.value, advertising: advertising.value, version: 1 }
+    const state = { analytics: analytics.value, advertising: advertising.value, version: 1 }
+    // Written synchronously so an immediate navigation cannot lose the choice.
+    writeCookie(state)
     decided.value = true
     try {
       await useApi()<{ consent: ConsentState }>('/consent', {

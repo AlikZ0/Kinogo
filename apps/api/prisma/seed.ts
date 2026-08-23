@@ -8,6 +8,8 @@
  * Run with: pnpm db:seed   (idempotent — safe to re-run)
  */
 import { PrismaClient, type Prisma } from '@prisma/client'
+import { Redis } from 'ioredis'
+import { CACHE_KEYS } from '@streambox/config'
 import { loadEnv } from '@streambox/config/env'
 import { hashPassword } from '../src/lib/password.js'
 import { slugify } from '../src/lib/slug.js'
@@ -465,6 +467,34 @@ async function seedTelemetry(
   console.log(`  telemetry: ${analyticsRows.length} analytics + ${adRows.length} ad events`)
 }
 
+/**
+ * Drops the API's read caches.
+ *
+ * Without this, a freshly seeded database is served behind stale catalogue and
+ * genre-count entries for as long as their TTL (up to an hour).
+ */
+async function invalidateCaches() {
+  const redis = new Redis(env.REDIS_URL, { lazyConnect: true, maxRetriesPerRequest: 1 })
+  try {
+    await redis.connect()
+    const prefixes = [...Object.values(CACHE_KEYS), 'cache:ads:placements']
+    let removed = 0
+    for (const prefix of prefixes) {
+      let cursor = '0'
+      do {
+        const [next, keys] = await redis.scan(cursor, 'MATCH', `${prefix}*`, 'COUNT', 250)
+        cursor = next
+        if (keys.length > 0) removed += await redis.del(...keys)
+      } while (cursor !== '0')
+    }
+    console.log(`  caches: invalidated ${removed} key(s)`)
+  } catch {
+    console.log('  caches: Redis unreachable, skipped')
+  } finally {
+    redis.disconnect()
+  }
+}
+
 async function main() {
   console.log('Seeding StreamBox demo data...')
   const genres = await seedGenres()
@@ -474,6 +504,7 @@ async function main() {
   await seedActivity(users, movieIds)
   const placements = await seedPlacements()
   await seedTelemetry(users, movieIds, placements)
+  await invalidateCaches()
 
   console.log('\nDone. Sign in with:')
   console.log(`  owner:     ${env.SEED_ADMIN_EMAIL} / ${env.SEED_ADMIN_PASSWORD}`)

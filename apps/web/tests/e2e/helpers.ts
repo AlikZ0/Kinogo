@@ -25,23 +25,36 @@ export async function visit(page: Page, path: string): Promise<void> {
   await waitForHydration(page)
 }
 
+/**
+ * Accepts every consent category.
+ *
+ * The banner is rendered client-only (the surrounding page is edge-cached), so
+ * it appears a tick after hydration — it has to be *waited* for, not probed
+ * once. A timeout means the decision was already made in this context.
+ */
 export async function acceptAllConsent(page: Page): Promise<void> {
   await waitForHydration(page)
   const accept = page.getByRole('button', { name: 'Accept all' })
-  if (await accept.isVisible().catch(() => false)) {
-    await accept.click()
-    // The banner disappearing is proof the click was actually handled.
-    await accept.waitFor({ state: 'hidden', timeout: 15_000 })
+  try {
+    await accept.waitFor({ state: 'visible', timeout: 10_000 })
+  } catch {
+    return
   }
+  await accept.click()
+  // The banner disappearing is proof the click was actually handled.
+  await accept.waitFor({ state: 'hidden', timeout: 15_000 })
 }
 
 export async function rejectNonEssentialConsent(page: Page): Promise<void> {
   await waitForHydration(page)
   const reject = page.getByRole('button', { name: 'Reject non-essential' })
-  if (await reject.isVisible().catch(() => false)) {
-    await reject.click()
-    await reject.waitFor({ state: 'hidden', timeout: 15_000 })
+  try {
+    await reject.waitFor({ state: 'visible', timeout: 10_000 })
+  } catch {
+    return
   }
+  await reject.click()
+  await reject.waitFor({ state: 'hidden', timeout: 15_000 })
 }
 
 export async function signIn(

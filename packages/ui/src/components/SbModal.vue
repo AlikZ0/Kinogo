@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, useId, watch } from 'vue'
 
 const props = withDefaults(
   defineProps<{ open: boolean; title?: string; size?: 'sm' | 'md' | 'lg'; dismissible?: boolean }>(),
   { size: 'md', dismissible: true },
 )
 const emit = defineEmits<{ close: [] }>()
+
+/** Links the dialog to its heading so assistive tech announces a name. */
+const titleId = `sb-modal-${useId()}`
+const labelledBy = computed(() => (props.title ? titleId : undefined))
 
 function onKey(event: KeyboardEvent) {
   if (event.key === 'Escape' && props.open && props.dismissible) emit('close')
@@ -33,6 +37,7 @@ watch(() => props.open, (open) => lockScroll(open))
       class="fixed inset-0 z-[100] flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-6"
       role="dialog"
       aria-modal="true"
+      :aria-labelledby="labelledBy"
       @click.self="dismissible && emit('close')"
     >
       <div
@@ -40,7 +45,7 @@ watch(() => props.open, (open) => lockScroll(open))
         :class="{ sm: 'sm:max-w-md', md: 'sm:max-w-lg', lg: 'sm:max-w-3xl' }[size]"
       >
         <div v-if="title || dismissible" class="mb-4 flex items-start justify-between gap-4">
-          <h2 v-if="title" class="text-lg font-semibold text-white">{{ title }}</h2>
+          <h2 v-if="title" :id="titleId" class="text-lg font-semibold text-white">{{ title }}</h2>
           <button
             v-if="dismissible"
             type="button"

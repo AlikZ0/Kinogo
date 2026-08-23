@@ -15,7 +15,8 @@ test.describe('accounts', () => {
     await page.fill('#password', 'Str0ngPassword!')
     await page.fill('#name', 'E2E Tester')
     await page.getByLabel(/I agree to the/).check()
-    await page.getByRole('button', { name: 'Create account' }).click()
+    // Scoped to the form: the header carries a link with the same label.
+    await page.getByRole('main').getByRole('button', { name: 'Create account' }).click()
     await page.waitForURL('/')
 
     // The account menu proves the session is live.
@@ -28,8 +29,11 @@ test.describe('accounts', () => {
     await waitForHydration(page)
     await expect(page.locator('#email')).toHaveValue(email)
 
+    // Sign out through the account menu and confirm the session is gone.
     await visit(page, '/')
-    await page.locator('header button').filter({ hasText: /^$/ }).last().click({ trial: true }).catch(() => {})
+    await page.locator('header').getByRole('button', { expanded: false }).last().click()
+    await page.getByRole('menuitem', { name: 'Sign out' }).click()
+    await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible()
   })
 
   test('shows the password policy as you type', async ({ page }) => {

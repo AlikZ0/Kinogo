@@ -4,7 +4,8 @@ import { API_URL, acceptAllConsent, rejectNonEssentialConsent, trackAdRequests, 
 test.describe('consent manager', () => {
   test('is shown on the first visit and remembered afterwards', async ({ page }) => {
     await visit(page, '/')
-    await expect(page.getByRole('button', { name: 'Accept all' })).toBeVisible()
+    // Client-only by design, so it appears just after hydration.
+    await expect(page.getByRole('button', { name: 'Accept all' })).toBeVisible({ timeout: 20_000 })
     await expect(page.getByRole('button', { name: 'Reject non-essential' })).toBeVisible()
 
     await acceptAllConsent(page)
@@ -46,7 +47,7 @@ test.describe('consent manager', () => {
     await acceptAllConsent(page)
 
     await page.getByRole('button', { name: 'Manage cookie preferences' }).first().click()
-    const dialog = page.getByRole('dialog')
+    const dialog = page.getByRole('dialog', { name: 'Cookie preferences' })
     await expect(dialog).toBeVisible()
     // Essential storage cannot be switched off.
     await expect(dialog.getByText('Always on')).toBeVisible()
@@ -60,6 +61,8 @@ test.describe('consent manager', () => {
     await page.reload()
     await waitForHydration(page)
     await page.getByRole('button', { name: 'Manage cookie preferences' }).first().click()
-    await expect(page.getByRole('dialog').getByLabel('Allow Advertising')).not.toBeChecked()
+    await expect(
+      page.getByRole('dialog', { name: 'Cookie preferences' }).getByLabel('Allow Advertising'),
+    ).not.toBeChecked()
   })
 })

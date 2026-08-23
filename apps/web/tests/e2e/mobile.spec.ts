@@ -18,8 +18,10 @@ test.describe('mobile experience', () => {
     await acceptAllConsent(page)
     const card = page.locator('a[href^="/movie/"]').first()
     await expect(card).toBeVisible()
-    // On touch the metadata block below the poster is always rendered.
-    await expect(card.locator('p').first()).toBeVisible()
+    // The desktop hover overlay is hidden on touch; the caption below the
+    // poster is the last paragraph in the card and is always rendered.
+    await expect(card.locator('p').last()).toBeVisible()
+    await expect(card.locator('p').last()).not.toBeEmpty()
   })
 
   test('sign-in, search and playback all work on a phone viewport', async ({ page }) => {

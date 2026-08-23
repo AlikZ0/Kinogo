@@ -77,14 +77,29 @@ export function signCdnUrl(
   const expires = Math.floor(expiresAt.getTime() / 1000)
   const base = config.cdnBaseUrl.replace(/\/+$/, '')
   const normalisedPath = path.startsWith('/') ? path : `/${path}`
+  const url = `${base}${normalisedPath}`
   // Bind the link to one viewer when we have a pseudonymous id for them.
   const cid = extra.clientHash ?? ''
 
-  const digest = md5Base64Url(`${expires}${normalisedPath}${cid}${config.signingKey}`)
+  /*
+   * The digest must cover the URI *as nginx sees it*, which includes the
+   * location prefix from the CDN base (`/vod/...`). Signing only the asset path
+   * would make every link fail validation at the edge.
+   */
+  const digest = md5Base64Url(`${expires}${uriPath(url, normalisedPath)}${cid}${config.signingKey}`)
   const query = new URLSearchParams({ expires: String(expires), md5: digest })
   if (cid) query.set('cid', cid)
 
-  return { url: `${base}${normalisedPath}?${query.toString()}`, expiresAt }
+  return { url: `${url}?${query.toString()}`, expiresAt }
+}
+
+/** Path component of an absolute URL; falls back to the raw path. */
+function uriPath(absolute: string, fallback: string): string {
+  try {
+    return new URL(absolute).pathname
+  } catch {
+    return fallback
+  }
 }
 
 /** nginx expects base64url without padding. */
