@@ -90,6 +90,8 @@ export const envSchema = z.object({
   PAYMENT_PROVIDER: z.enum(['mock', 'stripe']).default('mock'),
   PAYMENT_API_KEY: z.string().optional().default(''),
   PAYMENT_WEBHOOK_SECRET: z.string().optional().default(''),
+  PAYMENT_PRICE_ID_MONTH: z.string().optional().default(''),
+  PAYMENT_PRICE_ID_YEAR: z.string().optional().default(''),
   PAYMENT_SUCCESS_URL: z.string().default('http://localhost:3000/premium/success'),
   PAYMENT_CANCEL_URL: z.string().default('http://localhost:3000/premium'),
 

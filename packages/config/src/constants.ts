@@ -53,6 +53,8 @@ export const CACHE_TTL = {
 
 export const COOKIE_NAMES = {
   refreshToken: 'sb_refresh',
+  /** Readable by JS on purpose — the double-submit CSRF partner cookie. */
+  csrf: 'sb_csrf',
   consent: 'sb_consent',
   session: 'sb_sid',
 } as const

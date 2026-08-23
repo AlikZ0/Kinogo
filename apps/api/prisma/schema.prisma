@@ -1,0 +1,459 @@
+// ===========================================================================
+// StreamBox — Prisma schema
+//
+// Content note: this platform only ever stores *metadata* plus references to
+// assets that the operator owns or has licensed. `Video.provider` +
+// `Video.externalId` point at an asset inside a legal video provider; the
+// signed playback URL is produced server-side by that provider.
+// ===========================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// --------------------------------------------------------------------- enums
+
+enum Role {
+  USER
+  MODERATOR
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum SubscriptionPlan {
+  FREE
+  PREMIUM
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PENDING
+  CANCELED
+  EXPIRED
+}
+
+enum MovieStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum ContentType {
+  MOVIE
+  SERIES
+}
+
+enum AgeRating {
+  G
+  PG
+  PG13
+  R
+  NC17
+}
+
+enum VideoQuality {
+  Q360
+  Q480
+  Q720
+  Q1080
+}
+
+enum AdType {
+  BANNER
+  PREROLL
+  MIDROLL
+  POSTROLL
+  NATIVE
+}
+
+enum AdEventType {
+  AD_REQUEST
+  AD_LOADED
+  AD_IMPRESSION
+  AD_START
+  AD_QUARTILE_25
+  AD_QUARTILE_50
+  AD_QUARTILE_75
+  AD_COMPLETE
+  AD_SKIP
+  AD_CLICK
+  AD_ERROR
+}
+
+// ---------------------------------------------------------------------- user
+
+model User {
+  id           String           @id @default(cuid())
+  email        String           @unique
+  passwordHash String
+  displayName  String?
+  role         Role             @default(USER)
+  /// Denormalised current plan — kept in sync by SubscriptionService so the
+  /// hot playback path never has to join the subscription table.
+  plan         SubscriptionPlan @default(FREE)
+  emailVerified Boolean         @default(false)
+  isActive     Boolean          @default(true)
+  /// Recorded at registration for terms/privacy compliance.
+  termsAcceptedAt DateTime?
+  lastLoginAt  DateTime?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  subscriptions      Subscription[]
+  watchHistory       WatchHistory[]
+  favorites          Favorite[]
+  refreshTokens      RefreshToken[]
+  passwordResets     PasswordResetToken[]
+  emailVerifications EmailVerificationToken[]
+  adEvents           AdEvent[]
+  analyticsEvents    AnalyticsEvent[]
+  auditLogs          AuditLog[]              @relation("AuditActor")
+  consentRecords     ConsentRecord[]
+
+  @@index([role])
+  @@index([plan])
+  @@index([createdAt])
+}
+
+/// Rotating refresh tokens. Only a SHA-256 hash of the token is stored, so a
+/// database leak cannot be replayed against the API.
+model RefreshToken {
+  id           String    @id @default(cuid())
+  userId       String
+  tokenHash    String    @unique
+  /// All tokens derived from one login share a family id; reuse of a rotated
+  /// token revokes the whole family (token-theft detection).
+  family       String
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  replacedById String?
+  userAgentHash String?
+  ipHash       String?
+  createdAt    DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([family])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// -------------------------------------------------------------------- content
+
+model Movie {
+  id            String      @id @default(cuid())
+  slug          String      @unique
+  title         String
+  originalTitle String?
+  description   String?
+  year          Int?
+  /// Runtime in minutes.
+  duration      Int?
+  ageRating     AgeRating?
+  posterUrl     String?
+  backdropUrl   String?
+  trailerUrl    String?
+  rating        Float?
+  language      String?     @default("en")
+  type          ContentType @default(MOVIE)
+  status        MovieStatus @default(DRAFT)
+  /// Ranking signal maintained from views + recency; drives the "popular" sort.
+  popularity    Float       @default(0)
+  viewCount     Int         @default(0)
+  /// Licence / attribution text. Required for public-domain or licensed titles.
+  licenseNote   String?
+  publishedAt   DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  genres       MovieGenre[]
+  videos       Video[]
+  seasons      Season[]
+  watchHistory WatchHistory[]
+  favorites    Favorite[]
+  adEvents     AdEvent[]
+
+  @@index([status, popularity(sort: Desc)])
+  @@index([status, publishedAt(sort: Desc)])
+  @@index([status, rating(sort: Desc)])
+  @@index([status, title])
+  @@index([year])
+  @@index([type])
+  @@index([language])
+  @@index([ageRating])
+}
+
+model Genre {
+  id          String  @id @default(cuid())
+  name        String  @unique
+  slug        String  @unique
+  description String?
+  /// Display order in the genre rail.
+  position    Int     @default(0)
+
+  movies MovieGenre[]
+
+  @@index([position])
+}
+
+model MovieGenre {
+  movieId String
+  genreId String
+
+  movie Movie @relation(fields: [movieId], references: [id], onDelete: Cascade)
+  genre Genre @relation(fields: [genreId], references: [id], onDelete: Cascade)
+
+  @@id([movieId, genreId])
+  @@index([genreId])
+}
+
+model Season {
+  id      String  @id @default(cuid())
+  movieId String
+  number  Int
+  title   String?
+
+  movie    Movie     @relation(fields: [movieId], references: [id], onDelete: Cascade)
+  episodes Episode[]
+
+  @@unique([movieId, number])
+}
+
+model Episode {
+  id           String  @id @default(cuid())
+  seasonId     String
+  number       Int
+  title        String
+  description  String?
+  /// Runtime in minutes.
+  duration     Int?
+  thumbnailUrl String?
+
+  season Season  @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  videos Video[]
+
+  @@unique([seasonId, number])
+}
+
+/// One playable rendition. `playbackUrl`/`hlsUrl` may be a *template* that the
+/// VideoProvider signs at request time — the raw value is never sent to a client.
+model Video {
+  id           String           @id @default(cuid())
+  movieId      String
+  episodeId    String?
+  /// Provider key, e.g. `mock`, `cloud`. Resolved by the VideoProvider registry.
+  provider     String           @default("mock")
+  /// Asset id inside the provider.
+  externalId   String?
+  playbackUrl  String?
+  hlsUrl       String?
+  quality      VideoQuality     @default(Q1080)
+  language     String           @default("en")
+  /// `[{ language, label, url, default }]`
+  subtitles    Json             @default("[]")
+  isActive     Boolean          @default(true)
+  /// Minimum plan allowed to stream this rendition (1080p is Premium-only).
+  requiredPlan SubscriptionPlan @default(FREE)
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  movie   Movie    @relation(fields: [movieId], references: [id], onDelete: Cascade)
+  episode Episode? @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+
+  @@index([movieId, isActive])
+  @@index([episodeId])
+  @@index([provider])
+}
+
+// ------------------------------------------------------------------ activity
+
+model WatchHistory {
+  id              String   @id @default(cuid())
+  userId          String
+  movieId         String
+  /// For series: the episode the user is currently on.
+  episodeId       String?
+  progressSeconds Int      @default(0)
+  /// Runtime captured from the player, used to compute completion percentage.
+  durationSeconds Int?
+  completed       Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  movie Movie @relation(fields: [movieId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, movieId])
+  @@index([userId, updatedAt(sort: Desc)])
+  @@index([movieId])
+}
+
+model Favorite {
+  id        String   @id @default(cuid())
+  userId    String
+  movieId   String
+  createdAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  movie Movie @relation(fields: [movieId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, movieId])
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+// -------------------------------------------------------------- subscription
+
+model Subscription {
+  id                String             @id @default(cuid())
+  userId            String
+  plan              SubscriptionPlan   @default(FREE)
+  status            SubscriptionStatus @default(PENDING)
+  startedAt         DateTime?
+  expiresAt         DateTime?
+  cancelAtPeriodEnd Boolean            @default(false)
+  /// PaymentProvider key (`mock`, `stripe`, …) plus its opaque ids.
+  provider          String?
+  providerCustomerId String?
+  providerSubscriptionId String?
+  priceCents        Int                @default(0)
+  currency          String             @default("USD")
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([status, expiresAt])
+  @@index([providerSubscriptionId])
+}
+
+// ----------------------------------------------------------------------- ads
+
+model AdPlacement {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  type      AdType
+  /// AdProvider key — swapping providers is a config change, not a code change.
+  provider  String   @default("mock")
+  enabled   Boolean  @default(true)
+  /// Per-placement overrides of the global frequency policy + provider config.
+  config    Json     @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  events AdEvent[]
+
+  @@index([type, enabled])
+}
+
+/// Ad telemetry. `userId` is only set for signed-in users who granted
+/// advertising consent; otherwise only a salted session hash is stored.
+model AdEvent {
+  id              String      @id @default(cuid())
+  userId          String?
+  placementId     String
+  /// Ad instance id from the provider — correlates the event funnel.
+  adId            String
+  eventType       AdEventType
+  movieId         String?
+  positionSeconds Int?
+  sessionHash     String?
+  provider        String      @default("mock")
+  errorCode       String?
+  createdAt       DateTime    @default(now())
+
+  user      User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  placement AdPlacement @relation(fields: [placementId], references: [id], onDelete: Cascade)
+  movie     Movie?      @relation(fields: [movieId], references: [id], onDelete: SetNull)
+
+  @@index([placementId, eventType, createdAt])
+  @@index([createdAt])
+  @@index([adId])
+  @@index([userId])
+}
+
+// ----------------------------------------------------------------- analytics
+
+/// First-party analytics. No raw IP or user-agent is ever stored — only salted
+/// hashes — so the table stays usable without advertising consent.
+model AnalyticsEvent {
+  id          String   @id @default(cuid())
+  type        String
+  userId      String?
+  sessionHash String?
+  movieId     String?
+  path        String?
+  props       Json     @default("{}")
+  createdAt   DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([type, createdAt])
+  @@index([movieId, type])
+  @@index([createdAt])
+}
+
+model ConsentRecord {
+  id          String   @id @default(cuid())
+  userId      String?
+  sessionHash String?
+  analytics   Boolean  @default(false)
+  advertising Boolean  @default(false)
+  version     Int      @default(1)
+  createdAt   DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([sessionHash])
+}
+
+/// Append-only trail of privileged actions (admin panel + auth events).
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  action    String
+  entity    String
+  entityId  String?
+  meta      Json     @default("{}")
+  ipHash    String?
+  createdAt DateTime @default(now())
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt])
+  @@index([entity, entityId])
+  @@index([createdAt])
+}
