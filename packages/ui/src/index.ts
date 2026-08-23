@@ -1,8 +1,0 @@
-export { default as SbButton } from './components/SbButton.vue'
-export { default as SbBadge } from './components/SbBadge.vue'
-export { default as SbSpinner } from './components/SbSpinner.vue'
-export { default as SbModal } from './components/SbModal.vue'
-export { default as SbEmptyState } from './components/SbEmptyState.vue'
-export { default as SbPagination } from './components/SbPagination.vue'
-export { default as SbRating } from './components/SbRating.vue'
-export * from './format.js'

@@ -1,6 +1,0 @@
-pnpm-lock.yaml
-dist
-.output
-.nuxt
-coverage
-apps/api/prisma/migrations
