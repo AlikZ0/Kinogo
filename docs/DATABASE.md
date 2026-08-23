@@ -1,189 +1,197 @@
-# Database
+# База данных
 
-PostgreSQL 16 with Prisma. Schema: `apps/api/prisma/schema.prisma`.
+PostgreSQL 16 с Prisma. Схема: `apps/api/prisma/schema.prisma`.
 
-## Model map
+## Карта моделей
 
 ```
-User ──┬── RefreshToken            rotating sessions (hashes only)
+User ──┬── RefreshToken            ротируемые сессии (только хеши)
        ├── PasswordResetToken
        ├── EmailVerificationToken
-       ├── Subscription            plan lifecycle
-       ├── WatchHistory ──► Movie  resume position, completion
+       ├── Subscription            жизненный цикл тарифа
+       ├── WatchHistory ──► Movie  позиция продолжения, завершённость
        ├── Favorite     ──► Movie
        ├── AdEvent      ──► AdPlacement, Movie
        ├── AnalyticsEvent
        ├── ConsentRecord
-       └── AuditLog (as actor)
+       └── AuditLog (как автор действия)
 
-Movie ─┬── MovieGenre ──► Genre    many-to-many
-       ├── Video                   one row per rendition
+Movie ─┬── MovieGenre ──► Genre    многие-ко-многим
+       ├── Video                   одна строка на вариант качества
        └── Season ──► Episode ──► Video
 ```
 
-## Tables
+## Таблицы
 
 ### `User`
 
-| Column | Type | Notes |
-| --- | --- | --- |
-| `email` | unique | Normalised to lower case before storage |
-| `passwordHash` | text | Argon2id. Never reversible |
-| `role` | enum | `USER` \| `MODERATOR` \| `ADMIN` \| `SUPER_ADMIN` |
-| `plan` | enum | **Denormalised** current plan, kept in sync by `SubscriptionService` so the playback path needs no join |
-| `emailVerified`, `isActive` | bool | `isActive=false` blocks login and kills sessions |
-| `termsAcceptedAt` | timestamp | Compliance evidence from registration |
-| `lastLoginAt` | timestamp | |
+| Колонка                     | Тип       | Примечания                                                                                                              |
+| --------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `email`                     | unique    | Приводится к нижнему регистру перед сохранением                                                                         |
+| `passwordHash`              | text      | Argon2id. Необратим                                                                                                     |
+| `role`                      | enum      | `USER` \| `MODERATOR` \| `ADMIN` \| `SUPER_ADMIN`                                                                       |
+| `plan`                      | enum      | **Денормализованный** текущий тариф, синхронизируется `SubscriptionService`, поэтому пути воспроизведения не нужен join |
+| `emailVerified`, `isActive` | bool      | `isActive=false` блокирует вход и обрывает сессии                                                                       |
+| `termsAcceptedAt`           | timestamp | Подтверждение принятия условий при регистрации                                                                          |
+| `lastLoginAt`               | timestamp |                                                                                                                         |
 
-Indexes: `role`, `plan`, `createdAt`.
+Индексы: `role`, `plan`, `createdAt`.
 
 ### `RefreshToken`
 
-Only `sha256(token)` is stored, so a database leak cannot be replayed. `family`
-groups every token descended from one login: replaying a rotated token revokes
-the whole family, which is the standard token-theft signal. `userAgentHash` and
-`ipHash` are salted hashes, never the raw values.
+Хранится только `sha256(token)`, поэтому утечку базы нельзя переиграть.
+`family` объединяет все токены, происходящие от одного входа: повторное
+использование провёрнутого токена отзывает всю семью — это стандартный признак
+кражи токена. `userAgentHash` и `ipHash` — посоленные хеши, никогда не исходные
+значения.
 
-Indexes: `userId`, `family`, `expiresAt`.
+Индексы: `userId`, `family`, `expiresAt`.
 
 ### `Movie`
 
-`slug` is the public identifier and is **never** rewritten by a title edit —
-existing links and search rankings must survive an editorial rename.
+`slug` — публичный идентификатор, и правка названия **никогда** его не
+перезаписывает: существующие ссылки и позиции в поиске должны переживать
+редакторское переименование.
 
-| Column | Notes |
-| --- | --- |
-| `duration` | Minutes |
-| `status` | `DRAFT` \| `PUBLISHED` \| `ARCHIVED`; only `PUBLISHED` is public |
-| `popularity` | Decayed running score (`popularity·0.995 + 1` per view) so "Trending" does not calcify |
-| `viewCount` | Lifetime counter |
-| `licenseNote` | Licence/attribution text shown on the public page |
-| `publishedAt` | Drives the "New releases" ordering |
+| Колонка       | Примечания                                                                                            |
+| ------------- | ----------------------------------------------------------------------------------------------------- |
+| `duration`    | Минуты                                                                                                |
+| `status`      | `DRAFT` \| `PUBLISHED` \| `ARCHIVED`; публично видно только `PUBLISHED`                               |
+| `popularity`  | Затухающая накопительная оценка (`popularity·0.995 + 1` за просмотр), чтобы «Популярное» не окаменело |
+| `viewCount`   | Счётчик за всё время                                                                                  |
+| `licenseNote` | Текст лицензии и атрибуции, показываемый на публичной странице                                        |
+| `publishedAt` | Определяет порядок в «Новинках»                                                                       |
 
-Composite indexes match the actual sorts:
+Составные индексы соответствуют реальным сортировкам:
 
 ```
-(status, popularity DESC)    "popular"
-(status, publishedAt DESC)   "newest"
-(status, rating DESC)        "top rated"
-(status, title)              alphabetical
-year · type · language · ageRating   filters
+(status, popularity DESC)    «популярное»
+(status, publishedAt DESC)   «новинки»
+(status, rating DESC)        «с высоким рейтингом»
+(status, title)              по алфавиту
+year · type · language · ageRating   фильтры
 ```
 
 ### `Video`
 
-One row per rendition. `provider` + `externalId` point at an asset inside a
-video platform; `hlsUrl`/`playbackUrl` may be absolute (an external stream) or a
-path the `VideoProvider` signs. `requiredPlan` is what makes 1080p Premium-only.
-`episodeId` scopes a rendition to one episode of a series; `NULL` means the
-rendition belongs to the title itself.
+Одна строка на вариант качества. `provider` плюс `externalId` указывают на ассет
+внутри видеоплатформы; `hlsUrl`/`playbackUrl` могут быть абсолютными (внешний
+поток) или путём, который подписывает `VideoProvider`. Именно `requiredPlan`
+делает 1080p доступным только по Premium. `episodeId` привязывает вариант к
+конкретному эпизоду сериала; `NULL` означает, что вариант принадлежит самому
+тайтлу.
 
-`subtitles` is JSON: `[{ language, label, url, default }]`.
+`subtitles` — это JSON: `[{ language, label, url, default }]`.
 
-Indexes: `(movieId, isActive)`, `episodeId`, `provider`.
+Индексы: `(movieId, isActive)`, `episodeId`, `provider`.
 
 ### `WatchHistory`
 
-Unique on `(userId, movieId)` — one resume point per title, updated in place, so
-history cannot grow without bound from a single film. `durationSeconds` is
-captured from the player so completion percentage does not depend on metadata
-being correct.
+Уникальна по `(userId, movieId)` — одна точка продолжения на тайтл, обновляемая
+на месте, поэтому история не может бесконечно расти из-за одного фильма.
+`durationSeconds` берётся из плеера, чтобы процент завершённости не зависел от
+корректности метаданных.
 
-Indexes: `(userId, updatedAt DESC)` plus a partial index on unfinished rows,
-which is exactly the "continue watching" query.
+Индексы: `(userId, updatedAt DESC)` плюс частичный индекс по недосмотренным
+строкам — это в точности запрос «продолжить просмотр».
 
 ### `Subscription`
 
-Holds the provider's opaque ids (`providerCustomerId`,
-`providerSubscriptionId`) so a PSP can be swapped without touching the domain
-model. `cancelAtPeriodEnd` keeps access until `expiresAt`. Expiry is applied
-lazily on read *and* by a batch pass (`expireDue()`), so a missed cron does not
-grant free Premium.
+Хранит непрозрачные идентификаторы провайдера (`providerCustomerId`,
+`providerSubscriptionId`), чтобы платёжный сервис можно было заменить, не
+трогая доменную модель. `cancelAtPeriodEnd` сохраняет доступ до `expiresAt`.
+Истечение применяется лениво при чтении _и_ пакетным проходом (`expireDue()`),
+поэтому пропущенный cron не превращается в бесплатный Premium.
 
 ### `AdPlacement` / `AdEvent`
 
-`AdPlacement.config` is JSON and carries both provider settings
-(`adUnitPath`, `slotId`, `clientId`, sizes) and optional overrides of the global
-frequency policy (`MAX_MIDROLL_PER_HOUR`, `skipAfterSeconds`, …). Changing an ad
-network is therefore a data change.
+`AdPlacement.config` — это JSON, который несёт и настройки провайдера
+(`adUnitPath`, `slotId`, `clientId`, размеры), и необязательные переопределения
+глобальной политики частоты (`MAX_MIDROLL_PER_HOUR`, `skipAfterSeconds`, …).
+Поэтому смена рекламной сети — это изменение данных.
 
-`AdEvent` stores the full funnel. `userId` is set **only** when advertising
-consent was granted; otherwise the row carries just `sessionHash`.
+`AdEvent` хранит всю воронку. `userId` заполняется **только** при полученном
+согласии на рекламу; иначе в строке остаётся лишь `sessionHash`.
 
-Indexes: `(placementId, eventType, createdAt)`, `createdAt`, `adId`, `userId`.
+Индексы: `(placementId, eventType, createdAt)`, `createdAt`, `adId`, `userId`.
 
 ### `AnalyticsEvent`
 
-First-party telemetry. No raw IP, no raw user-agent, no device id — only a
-salted `sessionHash`, and even that is dropped when analytics consent is absent.
-`props` is JSON capped to 20 primitive values.
+Собственная телеметрия. Ни исходного IP, ни исходного user-agent, ни
+идентификатора устройства — только посоленный `sessionHash`, и даже он
+отбрасывается, если нет согласия на аналитику. `props` — это JSON, ограниченный
+20 примитивными значениями.
 
-Indexes: `(type, createdAt)`, `(movieId, type)`, `createdAt`, plus a covering
-index for the dashboard's daily rollup.
+Индексы: `(type, createdAt)`, `(movieId, type)`, `createdAt` плюс покрывающий
+индекс для суточной агрегации на дашборде.
 
 ### `ConsentRecord`
 
-Append-only history of consent decisions, per user or per anonymous session,
-with the policy `version`. Bumping `CONSENT_VERSION` invalidates older
-decisions, which is how a policy change re-asks everyone.
+История решений о согласии только на добавление — по пользователю или по
+анонимной сессии, с `version` политики. Повышение `CONSENT_VERSION` аннулирует
+более старые решения; именно так изменение политики заново спрашивает всех.
 
 ### `AuditLog`
 
-Append-only trail of privileged and security-relevant actions: `actorId`,
-`action`, `entity`, `entityId`, JSON `meta`, hashed IP. Writes are
-fire-and-forget — an audit failure is logged but never breaks the operation.
+След привилегированных и значимых для безопасности действий, только на
+добавление: `actorId`, `action`, `entity`, `entityId`, JSON-поле `meta`, хеш IP.
+Запись выполняется без ожидания — сбой аудита логируется, но никогда не ломает
+операцию.
 
-## Migrations
+## Миграции
 
 ```
-20260823033820_init             all tables, enums, relations, base indexes
-20260823040000_search_indexes   pg_trgm + GIN indexes, partial and covering
-                                indexes for the hot paths
+20260823033820_init             все таблицы, enum'ы, связи, базовые индексы
+20260823040000_search_indexes   pg_trgm и GIN-индексы, частичные и покрывающие
+                                индексы для горячих путей
 ```
 
-The second migration installs `pg_trgm` **into `public`** and qualifies the
-operator classes (`public.gin_trgm_ops`) so the indexes also build inside the
-test schema, where `search_path` does not include `public`.
+Вторая миграция устанавливает `pg_trgm` **в схему `public`** и указывает классы
+операторов с квалификацией (`public.gin_trgm_ops`), поэтому индексы собираются и
+внутри тестовой схемы, где `search_path` не включает `public`.
 
-Without trigram indexes, `ILIKE '%term%'` cannot use an index at all; with them
-catalogue search stays an index scan as the catalogue grows.
+Без триграммных индексов `ILIKE '%term%'` вообще не может воспользоваться
+индексом; с ними поиск по каталогу остаётся проходом по индексу и при росте
+каталога.
 
 ```bash
-pnpm db:migrate          # create + apply (development)
-pnpm db:migrate:deploy   # apply only (production, CI)
-pnpm db:reset            # drop, re-migrate, re-seed
+pnpm db:migrate          # создать и применить (разработка)
+pnpm db:migrate:deploy   # только применить (продакшен, CI)
+pnpm db:reset            # снести, заново миграции, заново сид
 ```
 
-## Seed
+## Сид
 
-`apps/api/prisma/seed.ts` is idempotent and creates:
+`apps/api/prisma/seed.ts` идемпотентен и создаёт:
 
-- 10 genres, 44 placeholder films and 6 placeholder series (with seasons and
-  episodes), 4 renditions each — 1080p Premium-only;
-- 10 users across all four roles, 5 subscriptions in different states;
-- watch history, favourites, 7 ad placements;
-- ~2 weeks of analytics and ad events so the dashboard renders real curves.
+- 10 жанров, 44 условных фильма и 6 условных сериалов (с сезонами и эпизодами),
+  по 4 варианта качества у каждого — 1080p только для Premium;
+- 10 пользователей во всех четырёх ролях, 5 подписок в разных состояниях;
+- историю просмотров, избранное, 7 рекламных мест;
+- около двух недель событий аналитики и рекламы, чтобы дашборд рисовал реальные
+  кривые.
 
-Randomness is a seeded PRNG, so re-seeding reproduces the same demo data.
+Случайность обеспечивает ГПСЧ с фиксированным seed, поэтому повторный сид
+воспроизводит те же демо-данные.
 
-All catalogue metadata is fictional; the playable assets are openly licensed
-sample streams, each carrying its attribution in `licenseNote`.
+Все метаданные каталога выдуманы; воспроизводимые ассеты — это открыто
+лицензированные тестовые потоки, у каждого атрибуция указана в `licenseNote`.
 
-## Operational notes
+## Эксплуатационные заметки
 
-**Growth.** `AnalyticsEvent` and `AdEvent` dominate. At real volume, partition
-them by month and drop old partitions, or roll them up nightly into a summary
-table and keep raw rows for 30–90 days.
+**Рост.** Основной объём дают `AnalyticsEvent` и `AdEvent`. На реальных объёмах
+партиционируйте их по месяцам и удаляйте старые партиции — либо ночью
+агрегируйте в сводную таблицу, а сырые строки держите 30–90 дней.
 
-**Backups.**
+**Резервные копии.**
 
 ```bash
 pg_dump --format=custom --file=streambox-$(date +%F).dump "$DATABASE_URL"
 pg_restore --clean --if-exists --dbname="$DATABASE_URL" streambox-*.dump
 ```
 
-Test a restore regularly; an untested backup is a guess.
+Регулярно проверяйте восстановление; непроверенный бэкап — это догадка.
 
-**Read replicas.** Reporting queries (dashboard, ad stats) are the natural
-candidates to move to a replica — they are the only queries that scan large
-event tables.
+**Read-реплики.** Запросы отчётности (дашборд, статистика рекламы) — самые
+естественные кандидаты на перенос в реплику: только они сканируют большие
+таблицы событий.

@@ -1,27 +1,27 @@
-# Architecture
+# Архитектура
 
-## Goals that shaped the design
+## Цели, определившие конструкцию
 
-1. **Every external service is replaceable.** Video platform, ad network,
-   payment gateway, object storage, mail and analytics sink each sit behind an
-   interface, and the domain code depends only on that interface.
-2. **The API is stateless.** Sessions live in Postgres, cache and counters in
-   Redis. Any instance can serve any request, so horizontal scaling is a
-   replica-count change.
-3. **Large media never touches Node.** The API mints short-lived signed URLs;
-   bytes flow from a CDN or the Nginx video origin straight to the player.
-4. **Entitlement and ad policy are decided server-side.** A tampered client
-   cannot unlock 1080p or skip a frequency cap, because the decision never
-   happens in the browser.
-5. **Privacy is a property of the data model,** not of a policy document: IPs
-   and session ids are stored only as salted hashes.
+1. **Любой внешний сервис заменяем.** Видеоплатформа, рекламная сеть, платёжный
+   шлюз, объектное хранилище, почта и приёмник аналитики — каждый спрятан за
+   интерфейсом, а доменный код зависит только от интерфейса.
+2. **API без состояния.** Сессии живут в Postgres, кэш и счётчики — в Redis.
+   Любой инстанс может обслужить любой запрос, поэтому горизонтальное
+   масштабирование — это изменение числа реплик.
+3. **Крупные медиафайлы не касаются Node.** API выпускает короткоживущие
+   подписанные URL; байты идут из CDN или видео-origin Nginx прямо в плеер.
+4. **Права доступа и рекламная политика решаются на сервере.** Подделанный
+   клиент не откроет 1080p и не обойдёт лимит частоты, потому что решение
+   никогда не принимается в браузере.
+5. **Приватность — свойство модели данных,** а не текста политики: IP-адреса и
+   идентификаторы сессий хранятся только как посоленные хеши.
 
-## Services
+## Сервисы
 
 ```
                         ┌──────────────────────────────┐
-   Browser ───────────► │  Nginx (edge)                │
-                        │  routing · cache · signed URL │
+   Браузер ───────────► │  Nginx (edge)                │
+                        │  маршруты · кэш · подписи     │
                         └──┬───────────┬───────────┬───┘
                            │           │           │
                   ┌────────▼───┐ ┌─────▼──────┐ ┌──▼────────────┐
@@ -34,143 +34,148 @@
                                                    │ Redis           │
                                                    └─────────────────┘
                            ┌──────────────────────────────────────────┐
-   Player ◄─── signed URL ─┤ CDN / video origin (HLS manifests+segs)  │
-                           └──────────────────────────────────────────┘
+   Плеер ◄── подписанный ──┤ CDN / видео-origin (манифесты + сегменты)│
+                    URL    └──────────────────────────────────────────┘
 ```
 
-Each box is a separate container and scales on its own axis:
+Каждый блок — отдельный контейнер и масштабируется по своей оси:
 
-| Service | Scaling driver | Notes |
-| --- | --- | --- |
-| `web` | Page views | Stateless; SSR cached at the edge via `routeRules` |
-| `admin` | Staff count | Tiny; can be network-restricted |
-| `api` | Requests/sec | Stateless; add replicas freely |
-| `postgres` | Catalogue + telemetry volume | Read replicas for reporting |
-| `redis` | Cache + counter traffic | Failure degrades latency only |
-| Video delivery | Concurrent streams | Entirely outside the app process |
-| Workers | Batch jobs | `scripts/maintenance.mjs`, run from cron |
+| Сервис         | Что определяет масштаб      | Примечания                                               |
+| -------------- | --------------------------- | -------------------------------------------------------- |
+| `web`          | Просмотры страниц           | Без состояния; SSR кэшируется на edge через `routeRules` |
+| `admin`        | Число сотрудников           | Крошечный; можно ограничить по сети                      |
+| `api`          | Запросов в секунду          | Без состояния; реплики добавляются свободно              |
+| `postgres`     | Объём каталога и телеметрии | Read-реплики для отчётности                              |
+| `redis`        | Трафик кэша и счётчиков     | Отказ бьёт только по задержкам                           |
+| Доставка видео | Одновременные потоки        | Полностью вне процесса приложения                        |
+| Воркеры        | Пакетные задачи             | `scripts/maintenance.mjs`, запуск из cron                |
 
-## API layering
+## Слои API
 
 ```
-route (modules/*)      HTTP shape: parse with Zod, call a service, serialise
-      │                Never contains business rules.
+маршрут (modules/*)     Форма HTTP: разбор через Zod, вызов сервиса,
+      │                 сериализация. Бизнес-правил не содержит никогда.
       ▼
-service (services/*)   Business rules. Framework-free — takes Prisma, cache,
-      │                providers and returns DTOs.
+сервис (services/*)     Бизнес-правила. Не знает о фреймворке — принимает
+      │                 Prisma, кэш, провайдеров и возвращает DTO.
       ▼
-provider (providers/*) Talks to one external system. Knows nothing about
-                       StreamBox rules.
+провайдер (providers/*) Общается с одной внешней системой. Ничего не знает
+                        о правилах StreamBox.
 ```
 
-The container in `src/context.ts` builds the graph once per process and hands it
-to routes as `app.ctx`. Tests build the same container with an injected Prisma
-client, which is why the integration suite exercises the real application rather
-than a mock of it.
+Контейнер в `src/context.ts` собирает граф один раз на процесс и отдаёт его
+маршрутам как `app.ctx`. Тесты собирают тот же контейнер с подставленным
+клиентом Prisma — именно поэтому интеграционный набор прогоняет настоящее
+приложение, а не его заглушку.
 
-### Request pipeline
-
-```
-onRequest   logging      → assign/propagate requestId
-            security     → helmet, CORS, cookies, rate limit, CSRF check
-            identity     → salted session/client hashes, consent state
-preHandler  auth         → optional or required JWT, RBAC guard
-handler     route        → Zod parse → service → DTO
-onResponse  logging      → requestId, userId, method, path, status, duration
-onError     errors       → single envelope { error: { code, message, errorId } }
-```
-
-## Provider abstractions
-
-| Interface | Implementations | Selected by |
-| --- | --- | --- |
-| `VideoProvider` | `MockVideoProvider`, `CloudVideoProvider` | `VIDEO_PROVIDER` |
-| `AdProvider` | `MockAdProvider` (house ads), `GoogleAdsProvider` | `AD_PROVIDER` + per-placement `provider` |
-| `PaymentProvider` | `MockPaymentProvider`, `StripePaymentProvider` | `PAYMENT_PROVIDER` |
-| `AnalyticsProvider` | `DatabaseAnalyticsProvider`, `ConsoleAnalyticsProvider`, `NoopAnalyticsProvider` | `ANALYTICS_PROVIDER` |
-| `StorageProvider` | `LocalStorageProvider`, `S3StorageProvider` | `STORAGE_PROVIDER` |
-| `MailProvider` | `ConsoleMailProvider`, `SmtpMailProvider` | `MAIL_PROVIDER` |
-
-Adding a provider is three steps: implement the interface, register it in that
-provider's `index.ts`, extend the env enum. No service changes.
-
-The ad registry is a `Map<string, AdProvider>` rather than a single instance,
-because each placement names its own provider — so one site can run Google on
-display slots and a different network on video, and fall back to first-party
-house ads on a no-fill.
-
-## Playback path
+### Конвейер запроса
 
 ```
-1. Player  GET /watch/:movieId
-2. API     resolve title → active renditions (episode-scoped for series)
-3. API     entitlement: plan → max rendition (FREE ≤ 720p, PREMIUM ≤ 1080p)
-4. API     VideoProvider.getPlaybackUrl() → short-lived signed URL
-5. API     AdService.planBreaks() → pre/mid/post-roll schedule
-6. Player  HLS.js (or native HLS on Apple) plays the manifest;
-           autoLevelCapping enforces the plan ceiling inside ABR
-7. Player  progress heartbeat every 15s → POST /watch/:id/progress
+onRequest   logging      → присвоить/пронести requestId
+            security     → helmet, CORS, cookie, рейт-лимит, проверка CSRF
+            identity     → посоленные хеши сессии/клиента, состояние согласий
+preHandler  auth         → опциональный или обязательный JWT, проверка RBAC
+handler     маршрут      → разбор Zod → сервис → DTO
+onResponse  logging      → requestId, userId, метод, путь, статус, длительность
+onError     errors       → единый конверт { error: { code, message, errorId } }
 ```
 
-The signed URL is minted per request and expires (`VIDEO_URL_TTL_SECONDS`).
-Playback pages are never SSR-cached, so a signed URL cannot leak into a cached
-HTML document.
+## Абстракции провайдеров
 
-## Caching
+| Интерфейс           | Реализации                                                                       | Чем выбирается                             |
+| ------------------- | -------------------------------------------------------------------------------- | ------------------------------------------ |
+| `VideoProvider`     | `MockVideoProvider`, `CloudVideoProvider`                                        | `VIDEO_PROVIDER`                           |
+| `AdProvider`        | `MockAdProvider` (собственная реклама), `GoogleAdsProvider`                      | `AD_PROVIDER` плюс поле `provider` у места |
+| `PaymentProvider`   | `MockPaymentProvider`, `StripePaymentProvider`                                   | `PAYMENT_PROVIDER`                         |
+| `AnalyticsProvider` | `DatabaseAnalyticsProvider`, `ConsoleAnalyticsProvider`, `NoopAnalyticsProvider` | `ANALYTICS_PROVIDER`                       |
+| `StorageProvider`   | `LocalStorageProvider`, `S3StorageProvider`                                      | `STORAGE_PROVIDER`                         |
+| `MailProvider`      | `ConsoleMailProvider`, `SmtpMailProvider`                                        | `MAIL_PROVIDER`                            |
 
-| Layer | What | Invalidation |
-| --- | --- | --- |
-| Nginx | Generated artwork, uploaded images, `_nuxt` assets | Immutable URLs |
-| Nuxt `routeRules` | Home, catalogue, movie pages (SWR) | TTL |
-| Redis | Movie DTOs, lists, genres, search, dashboard, placements | Explicit on write |
-| Prisma | — | — |
+Добавление провайдера — три шага: реализовать интерфейс, зарегистрировать его в
+`index.ts` этого провайдера, расширить enum в окружении. Сервисы менять не
+нужно.
 
-Two rules learned the hard way and enforced in code:
+Реестр рекламы — это `Map<string, AdProvider>`, а не единственный экземпляр,
+потому что каждое рекламное место называет своего провайдера. Поэтому один сайт
+может отдавать display-слоты через Google, видео — через другую сеть, а при
+отсутствии заполнения подставлять собственные креативы.
 
-- **Cache DTOs, not Prisma rows.** A row round-trips through JSON, which turns
-  `Date` into `string`; a later `.toISOString()` then throws on a cache *hit*
-  only. `MovieService` caches the finished DTO.
-- **Never cache a per-visitor decision into shared HTML.** The consent banner is
-  rendered client-only and re-reads the cookie on the client, because the page
-  around it is edge-cached and may have been rendered for someone else.
+## Путь воспроизведения
 
-Redis is always optional: `Cache` swallows transport errors and reports a miss,
-and the rate limiter falls back to per-instance counters.
+```
+1. Плеер  GET /watch/:movieId
+2. API    определить тайтл → активные варианты качества (для сериалов — по эпизоду)
+3. API    права: тариф → максимальный вариант (FREE ≤ 720p, PREMIUM ≤ 1080p)
+4. API    VideoProvider.getPlaybackUrl() → короткоживущий подписанный URL
+5. API    AdService.planBreaks() → расписание pre/mid/post-roll
+6. Плеер  HLS.js (или нативный HLS на Apple) воспроизводит манифест;
+          autoLevelCapping удерживает потолок тарифа внутри ABR
+7. Плеер  сердцебиение прогресса каждые 15 с → POST /watch/:id/progress
+```
 
-## Frontend structure
+Подписанный URL выпускается на каждый запрос и истекает
+(`VIDEO_URL_TTL_SECONDS`). Страницы воспроизведения никогда не кэшируются на
+уровне SSR, поэтому подписанный URL не может утечь в закэшированный
+HTML-документ.
 
-`apps/web` is SSR-first for crawlable catalogue pages and a fast first paint.
-Personal surfaces (`/watch`, `/account`, `/history`, `/favorites`, `/premium/*`)
-are client-rendered — they are personal by nature, and keeping them out of the
-cache removes a whole class of leak.
+## Кэширование
 
-State: Pinia for the session and consent; `useAsyncData` for server data. The
-access token lives in memory only; the refresh token is an httpOnly cookie
-rotated on every use, so an XSS bug cannot steal a long-lived credential.
+| Слой                | Что                                                              | Инвалидация      |
+| ------------------- | ---------------------------------------------------------------- | ---------------- |
+| Nginx               | Сгенерированные обложки, загруженные изображения, ассеты `_nuxt` | Неизменяемые URL |
+| `routeRules` в Nuxt | Главная, каталог, страницы фильмов (SWR)                         | По TTL           |
+| Redis               | DTO фильмов, списки, жанры, поиск, дашборд, рекламные места      | Явная при записи |
+| Prisma              | —                                                                | —                |
 
-`apps/admin` is a pure SPA: every screen is authenticated, so SSR would add
-nothing but risk.
+Два правила, выведенных болью и закреплённых в коде:
 
-## Recommendations
+- **Кэшировать DTO, а не строки Prisma.** Строка проходит через JSON, который
+  превращает `Date` в `string`; последующий `.toISOString()` падает — но только
+  при _попадании_ в кэш. `MovieService` кэширует готовый DTO.
+- **Никогда не кэшировать решение конкретного посетителя в общий HTML.** Баннер
+  согласия рендерится только на клиенте и перечитывает cookie на клиенте,
+  потому что страница вокруг него кэшируется на edge и могла быть отрендерена
+  для кого-то другого.
 
-`RecommendationService.forUser` scores a bounded candidate pool:
+Redis всегда опционален: `Cache` глотает ошибки транспорта и сообщает о
+промахе, а рейт-лимитер откатывается на счётчики внутри инстанса.
+
+## Структура фронтенда
+
+`apps/web` построен вокруг SSR — ради индексируемых страниц каталога и быстрой
+первой отрисовки. Личные поверхности (`/watch`, `/account`, `/history`,
+`/favorites`, `/premium/*`) рендерятся на клиенте: они личные по своей природе,
+и то, что они не попадают в кэш, снимает целый класс утечек.
+
+Состояние: Pinia для сессии и согласий, `useAsyncData` для серверных данных.
+Access-токен живёт только в памяти; refresh-токен — это httpOnly cookie,
+ротируемая при каждом использовании, поэтому XSS-уязвимость не сможет украсть
+долгоживущий credential.
+
+`apps/admin` — чистая SPA: каждый экран за аутентификацией, поэтому SSR добавил
+бы только риск.
+
+## Рекомендации
+
+`RecommendationService.forUser` оценивает ограниченный пул кандидатов:
 
 ```
 score = genreMatch·0.4 + popularity·0.3 + rating·0.2 + recentActivity·0.1
 ```
 
-Each term is normalised to 0..1 first, so the weights behave as written and can
-be re-tuned from configuration. Genre affinity is built from watch history
-(completed titles weigh 1.5×) and favourites (2×). Replacing this with an ML
-ranker means reimplementing one method — the route, the DTO and the UI stay.
+Каждое слагаемое сначала нормализуется к 0..1, поэтому веса работают именно так,
+как написаны, и их можно перенастроить из конфигурации. Близость по жанрам
+строится из истории просмотров (досмотренные тайтлы весят 1.5×) и избранного
+(2×). Замена этого на ML-ранжирование означает переписывание одного метода —
+маршрут, DTO и интерфейс остаются как есть.
 
-## Failure behaviour
+## Поведение при отказах
 
-| Dependency down | Result |
-| --- | --- |
-| Redis | Slower reads; ad video frequency capping fails *closed*, banners fail open |
-| Ad provider | House ads backfill; `AD_ERROR` recorded |
-| Video provider | Playback returns a typed error; the player offers a retry |
-| Payment provider | Checkout errors; existing entitlements unaffected |
-| Mail provider | Registration still succeeds; verification can be re-sent |
-| Postgres | Readiness probe fails and the instance is pulled from rotation |
+| Что упало           | Результат                                                                                      |
+| ------------------- | ---------------------------------------------------------------------------------------------- |
+| Redis               | Чтение медленнее; ограничение частоты видеорекламы отказывает _в показе_, баннеры показываются |
+| Провайдер рекламы   | Подставляется собственная реклама; фиксируется `AD_ERROR`                                      |
+| Видеопровайдер      | Воспроизведение возвращает типизированную ошибку, плеер предлагает повтор                      |
+| Платёжный провайдер | Оплата даёт ошибку; действующие права не затронуты                                             |
+| Почтовый провайдер  | Регистрация всё равно проходит; подтверждение можно переотправить                              |
+| Postgres            | Проба готовности падает, и инстанс выводится из ротации                                        |

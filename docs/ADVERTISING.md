@@ -1,94 +1,98 @@
-# Advertising
+# Реклама
 
-The free plan is funded by advertising. Two rules shape the whole subsystem:
+Бесплатный тариф финансируется рекламой. Всю подсистему определяют два правила:
 
-1. **No business logic lives in a provider.** Consent, premium exemption and
-   frequency capping are decided by `AdService`; a provider only translates to
-   and from its network. Swapping networks changes configuration, not rules.
-2. **Nothing is requested without consent.** When `CONSENT_REQUIRED=true` and
-   the visitor has not allowed the advertising category, the server does not
-   call an ad network and the browser loads no ad SDK.
+1. **В провайдере нет бизнес-логики.** Согласие, освобождение для Premium и
+   ограничение частоты решает `AdService`; провайдер лишь переводит запрос в
+   формат своей сети и обратно. Смена сети меняет конфигурацию, а не правила.
+2. **Без согласия ничего не запрашивается.** Если `CONSENT_REQUIRED=true`, а
+   посетитель не разрешил рекламную категорию, сервер не обращается к рекламной
+   сети, а браузер не загружает рекламный SDK.
 
-## Placements
+## Рекламные места
 
-| Type | Where | Notes |
-| --- | --- | --- |
-| `BANNER` | Home, catalogue, title page | Between content blocks, never over the video |
-| `PREROLL` | Before playback | Skippable after `SKIP_AFTER_SECONDS` |
-| `MIDROLL` | Inside long titles | Only above `MIDROLL_MIN_DURATION_SECONDS`, spaced out |
-| `POSTROLL` | After a title ends | Disabled by default in the seed |
-| `NATIVE` | Catalogue grid | Clearly labelled "Sponsored" |
+| Тип        | Где                               | Примечания                                                                 |
+| ---------- | --------------------------------- | -------------------------------------------------------------------------- |
+| `BANNER`   | Главная, каталог, страница тайтла | Между блоками контента, никогда поверх видео                               |
+| `PREROLL`  | Перед воспроизведением            | Пропускается через `SKIP_AFTER_SECONDS`                                    |
+| `MIDROLL`  | Внутри длинных тайтлов            | Только при длительности выше `MIDROLL_MIN_DURATION_SECONDS`, с интервалами |
+| `POSTROLL` | После окончания тайтла            | В сиде выключен по умолчанию                                               |
+| `NATIVE`   | Сетка каталога                    | С явной пометкой «Реклама»                                                 |
 
-Placements are rows in `AdPlacement`: name, slug, type, provider, enabled flag
-and a JSON `config`. The seed creates seven; the admin panel creates more.
+Рекламные места — это строки в `AdPlacement`: название, слаг, тип, провайдер,
+флаг включения и JSON-поле `config`. Сид создаёт семь; остальные создаются в
+админ-панели.
 
-## Frequency policy
+## Политика частоты
 
-Defaults live in `packages/config/src/ads.ts` and are overridable by
-environment, then by each placement's `config`. The **stricter** value wins in
-practice because the placement override is applied on top.
+Значения по умолчанию лежат в `packages/config/src/ads.ts`, переопределяются
+окружением, а затем полем `config` каждого места. На практике выигрывает
+**более строгое** значение, потому что переопределение места применяется
+поверх.
 
-| Setting | Default | Effect |
-| --- | --- | --- |
-| `MAX_PREROLL_PER_SESSION` | 1 | Pre-rolls per ~12 h session window |
-| `MAX_MIDROLL_PER_HOUR` | 2 | Rolling hourly cap |
-| `AD_COOLDOWN_SECONDS` | 600 | Minimum gap between two video ads |
-| `MIDROLL_MIN_DURATION_SECONDS` | 2700 | Titles shorter than 45 min get no mid-roll |
-| `MIDROLL_SPACING_SECONDS` | 1800 | Gap between mid-roll slots |
-| `SKIP_AFTER_SECONDS` | 5 | `null` = not skippable |
-| `FREE_USER_ADS_ENABLED` | true | Master switch for the free plan |
-| `PREMIUM_USER_ADS_ENABLED` | false | Premium is ad-free |
-| `FREE_ALLOWED_TYPES` | all | Types a free account may be served |
-| `PREMIUM_ALLOWED_TYPES` | none | |
+| Параметр                       | По умолчанию | Действие                                            |
+| ------------------------------ | ------------ | --------------------------------------------------- |
+| `MAX_PREROLL_PER_SESSION`      | 1            | Pre-roll'ов за сессию (окно ~12 ч)                  |
+| `MAX_MIDROLL_PER_HOUR`         | 2            | Скользящий часовой лимит                            |
+| `AD_COOLDOWN_SECONDS`          | 600          | Минимальный интервал между двумя видеорекламами     |
+| `MIDROLL_MIN_DURATION_SECONDS` | 2700         | Тайтлы короче 45 мин не получают mid-roll           |
+| `MIDROLL_SPACING_SECONDS`      | 1800         | Интервал между слотами mid-roll                     |
+| `SKIP_AFTER_SECONDS`           | 5            | `null` — пропустить нельзя                          |
+| `FREE_USER_ADS_ENABLED`        | true         | Общий выключатель для бесплатного тарифа            |
+| `PREMIUM_USER_ADS_ENABLED`     | false        | Premium без рекламы                                 |
+| `FREE_ALLOWED_TYPES`           | все          | Типы, которые можно показывать бесплатному аккаунту |
+| `PREMIUM_ALLOWED_TYPES`        | никакие      |                                                     |
 
-Counters live in Redis, keyed by the salted session hash. Two deliberate
-asymmetries:
+Счётчики лежат в Redis по ключу из посоленного хеша сессии. Две намеренные
+асимметрии:
 
-- **Video ads fail closed.** If Redis is unavailable the counter is unknown, and
-  a mid-roll is *not* served — an outage must not flood viewers with ads.
-- **Banners fail open.** They are non-intrusive, so an unknown counter still
-  serves.
+- **Видеореклама отказывает при сбое.** Если Redis недоступен, счётчик
+  неизвестен, и mid-roll _не_ показывается — сбой не должен заливать зрителей
+  рекламой.
+- **Баннеры при сбое показываются.** Они не мешают просмотру, поэтому при
+  неизвестном счётчике баннер всё же отдаётся.
 
-Mid-roll breaks are never placed in the final two minutes of a title.
+Паузы mid-roll никогда не ставятся в последние две минуты тайтла.
 
-## Decision order
+## Порядок принятия решения
 
-`AdService.getSlot()` short-circuits in this order, and the reason is always
-returned to the client:
+`AdService.getSlot()` выходит по первому совпадению в таком порядке, и причина
+всегда возвращается клиенту:
 
 ```
-unknown_placement → disabled → premium → disabled (type not allowed)
+unknown_placement → disabled → premium → disabled (тип не разрешён)
   → no_consent → frequency_capped → provider.getAd()
-  → no_fill (house-ad backfill first) → ok
+  → no_fill (сначала подстановка собственной рекламы) → ok
 ```
 
-The client therefore always knows *why* a slot is blank, which makes an
-"ads aren't showing" report diagnosable instead of a guess.
+Поэтому клиент всегда знает, _почему_ слот пуст, и жалоба «реклама не
+показывается» становится диагностируемой, а не поводом для догадок.
 
-## Providers
+## Провайдеры
 
-### `MockAdProvider` — house ads
+### `MockAdProvider` — собственная реклама
 
-First-party creatives promoting Premium and the catalogue. Used in development
-and as the **no-fill backfill** in production: if a network returns nothing, the
-slot shows our own promotion rather than an empty box. Because the creatives are
-first-party, they are safe to serve without third-party ad consent.
+First-party креативы, продвигающие Premium и каталог. Используются в разработке
+и как **подстановка при отсутствии заполнения** в продакшене: если сеть ничего
+не вернула, в слоте показывается собственное промо, а не пустая рамка.
+Поскольку креативы собственные, их можно показывать без согласия на стороннюю
+рекламу.
 
 ### `GoogleAdsProvider`
 
-- **Display / native**: returns a *slot descriptor* (`clientId`, `slotId`,
-  `adUnitPath`, sizes). The browser renders it with the Google Publisher Tag,
-  which is loaded lazily and only after advertising consent.
-- **Video**: builds a Google Ad Manager VAST tag URL for the IMA SDK, with
-  `vpos` set from the placement type.
-- **Non-personalised mode**: when consent for personalisation is missing, the
-  request carries `npa=1`.
+- **Display / native**: возвращает _описатель слота_ (`clientId`, `slotId`,
+  `adUnitPath`, размеры). Браузер рендерит его через Google Publisher Tag,
+  который загружается лениво и только после согласия на рекламу.
+- **Video**: собирает URL VAST-тега Google Ad Manager для IMA SDK, где `vpos`
+  выставляется по типу рекламного места.
+- **Неперсонализированный режим**: если согласия на персонализацию нет, запрос
+  несёт `npa=1`.
 
-StreamBox never posts user identifiers to Google itself — the SDK owns that
-exchange — and mirrors every event into its own `AdEvent` table so first-party
-reporting is complete regardless of the network.
+StreamBox сам никогда не отправляет идентификаторы пользователей в Google —
+этим обменом владеет SDK — и дублирует каждое событие в собственную таблицу
+`AdEvent`, поэтому собственная отчётность полна независимо от сети.
 
-Per-placement `config` for Google:
+Поле `config` рекламного места для Google:
 
 ```json
 {
@@ -103,7 +107,7 @@ Per-placement `config` for Google:
 }
 ```
 
-### Adding a third network
+### Как добавить третью сеть
 
 ```ts
 export class AdProvider2 implements AdProvider {
@@ -117,56 +121,57 @@ export class AdProvider2 implements AdProvider {
 }
 ```
 
-Register it in `apps/api/src/providers/ads/index.ts`, add the key to the
-`AD_PROVIDER` enum in `packages/config/src/env.ts`, then select it per placement
-in the admin panel. No service or component changes.
+Зарегистрируйте её в `apps/api/src/providers/ads/index.ts`, добавьте ключ в enum
+`AD_PROVIDER` в `packages/config/src/env.ts`, а затем выберите её для нужного
+рекламного места в админ-панели. Ни сервисы, ни компоненты менять не нужно.
 
-## Event funnel
+## Воронка событий
 
-| Event | Emitted by | Meaning |
-| --- | --- | --- |
-| `AD_REQUEST` | server | A slot was requested |
-| `AD_LOADED` | server | A creative was returned |
-| `AD_IMPRESSION` | client | Banner: ≥50 % visible for 1 s. Video: playback began |
-| `AD_START` | client | Video ad started |
-| `AD_QUARTILE_25/50/75` | client | Progress, each reported once |
-| `AD_COMPLETE` | client | Watched to the end |
-| `AD_SKIP` | client | Skipped after the skip offset |
-| `AD_CLICK` | client | Creative clicked |
-| `AD_ERROR` | both | `media_error`, `load_timeout`, `no_creative`, provider error |
+| Событие                | Кто отправляет | Что означает                                                       |
+| ---------------------- | -------------- | ------------------------------------------------------------------ |
+| `AD_REQUEST`           | сервер         | Слот был запрошен                                                  |
+| `AD_LOADED`            | сервер         | Креатив был возвращён                                              |
+| `AD_IMPRESSION`        | клиент         | Баннер: видим ≥50 % в течение 1 с. Видео: воспроизведение началось |
+| `AD_START`             | клиент         | Видеореклама началась                                              |
+| `AD_QUARTILE_25/50/75` | клиент         | Прогресс, каждый отправляется один раз                             |
+| `AD_COMPLETE`          | клиент         | Просмотрено до конца                                               |
+| `AD_SKIP`              | клиент         | Пропущено после момента пропуска                                   |
+| `AD_CLICK`             | клиент         | Клик по креативу                                                   |
+| `AD_ERROR`             | оба            | `media_error`, `load_timeout`, `no_creative`, ошибка провайдера    |
 
-Banner impressions use an MRC-style viewability rule (50 % for one second)
-rather than counting on render, so the numbers mean something.
+Показы баннеров считаются по правилу видимости в духе MRC (50 % в течение одной
+секунды), а не по факту отрисовки — чтобы цифры что-то значили.
 
-Video ads carry an **8 second load watchdog**: a creative that never starts is
-reported as `AD_ERROR: load_timeout` and the break is released. A broken ad must
-never hold the feature film hostage.
+У видеорекламы есть **сторожевой таймер загрузки на 8 секунд**: креатив,
+который так и не начался, фиксируется как `AD_ERROR: load_timeout`, и пауза
+отпускается. Сломанная реклама не должна держать фильм в заложниках.
 
-## Reporting
+## Отчётность
 
-`/admin/ad-stats?days=30` returns, per placement: requests, loaded,
-impressions, starts, each quartile, completes, skips, clicks, errors, CTR,
-completion rate and a revenue estimate.
+`/admin/ad-stats?days=30` возвращает по каждому месту: запросы, загрузки,
+показы, старты, каждый квартиль, завершения, пропуски, клики, ошибки, CTR,
+долю доведённых до конца и оценку выручки.
 
-The revenue figure is an **estimate** derived from a fixed placeholder eCPM
-(`PLACEHOLDER_ECPM_CENTS` in `AdminService`). Replace it with figures from your
-network's reporting API before treating it as real; the dashboard labels it as a
-placeholder for exactly this reason.
+Цифра выручки — это **оценка**, полученная из фиксированного условного eCPM
+(`PLACEHOLDER_ECPM_CENTS` в `AdminService`). Замените его данными из API
+отчётности вашей сети, прежде чем считать значение настоящим; дашборд помечает
+его как условное именно по этой причине.
 
-## What the viewer sees
+## Что видит зритель
 
-The public [`/advertising`](../apps/web/pages/advertising.vue) page documents
-every slot, the live frequency numbers pulled from the API, what advertisers
-receive and how to turn ads off. Keeping that page generated from the real policy
-means it cannot drift from the implementation.
+Публичная страница [`/advertising`](../apps/web/pages/advertising.vue) описывает
+каждый слот, актуальные значения частоты, полученные из API, что получают
+рекламодатели и как отключить рекламу. Поскольку страница генерируется из
+реальной политики, она не может разойтись с реализацией.
 
-## Testing
+## Тестирование
 
 ```bash
 pnpm --filter @streambox/api test   # tests/integration/ads.test.ts
 ```
 
-Covered: consent gating (three states), premium exemption, per-session and
-per-hour caps, session isolation, placement-level overrides, break planning for
-long/short titles, the full event funnel, and that no user id is attached
-without advertising consent.
+Покрыто: ограничение по согласию (три состояния), освобождение для Premium,
+лимиты за сессию и за час, изоляция сессий, переопределения на уровне
+рекламного места, планирование пауз для длинных и коротких тайтлов, полная
+воронка событий и то, что без согласия на рекламу идентификатор пользователя не
+прикрепляется.

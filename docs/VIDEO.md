@@ -1,47 +1,49 @@
-# Video
+# Видео
 
-## Principles
+## Принципы
 
-- **Node never proxies media.** The API resolves entitlement and mints a signed
-  URL; bytes flow from a CDN or the Nginx video origin directly to the player.
-- **Entitlement is server-side.** The plan ceiling is applied when choosing the
-  rendition *and* enforced inside the player's ABR algorithm.
-- **No DRM.** StreamBox implements no DRM system and no DRM circumvention. The
-  `drm` field in every playback response is `null` and stays that way. If you
-  need studio-grade protection, integrate a licensed DRM service behind a new
-  `VideoProvider`.
+- **Node никогда не проксирует медиа.** API определяет права и выпускает
+  подписанный URL; байты идут из CDN или видео-origin Nginx прямо в плеер.
+- **Права определяются на сервере.** Потолок тарифа применяется при выборе
+  варианта качества _и_ принудительно удерживается внутри алгоритма ABR в
+  плеере.
+- **Никакого DRM.** StreamBox не реализует ни систему DRM, ни обход DRM. Поле
+  `drm` в каждом ответе на воспроизведение равно `null` и таким и останется.
+  Если нужна защита студийного уровня, подключите лицензированный DRM-сервис
+  через новый `VideoProvider`.
 
-## Pipeline
+## Конвейер
 
 ```
-Client                API                     Provider              Delivery
+Клиент               API                     Провайдер            Доставка
   │  GET /watch/:id    │                          │                    │
-  │───────────────────►│ resolve title            │                    │
-  │                    │ pick renditions          │                    │
-  │                    │ plan ≤ maxQuality        │                    │
+  │───────────────────►│ определить тайтл         │                    │
+  │                    │ выбрать варианты         │                    │
+  │                    │ тариф ≤ maxQuality       │                    │
   │                    │─── getPlaybackUrl() ────►│                    │
-  │                    │◄── signed URL + expiry ──│                    │
-  │◄── playback DTO ───│                          │                    │
+  │                    │◄── подписанный URL ──────│                    │
+  │◄── DTO плеера ─────│    и срок действия       │                    │
   │                                                                    │
-  │────────────── GET manifest + segments (signed) ───────────────────►│
+  │─────────── GET манифест + сегменты (подписанные) ─────────────────►│
 ```
 
-Ad breaks are attached by `AdService` on the same response, so the player cannot
-opt out of them.
+Рекламные паузы добавляет `AdService` в тот же ответ, поэтому плеер не может от
+них отказаться.
 
-## Rendition ladder
+## Лестница качества
 
-| Quality | Height | Suggested video bitrate | Plan |
-| --- | --- | --- | --- |
-| `Q360` | 360p | ~0.8 Mbps | Free |
-| `Q480` | 480p | ~1.4 Mbps | Free |
-| `Q720` | 720p | ~2.8 Mbps | Free |
-| `Q1080` | 1080p | ~5.0 Mbps | **Premium** |
+| Качество | Высота | Рекомендуемый битрейт видео | Тариф       |
+| -------- | ------ | --------------------------- | ----------- |
+| `Q360`   | 360p   | ~0,8 Мбит/с                 | Бесплатный  |
+| `Q480`   | 480p   | ~1,4 Мбит/с                 | Бесплатный  |
+| `Q720`   | 720p   | ~2,8 Мбит/с                 | Бесплатный  |
+| `Q1080`  | 1080p  | ~5,0 Мбит/с                 | **Premium** |
 
-The plan ceiling comes from the plan catalogue (`packages/config/src/plans.ts`),
-so changing what Premium unlocks is one edit.
+Потолок тарифа берётся из каталога тарифов
+(`packages/config/src/plans.ts`), поэтому изменить, что открывает Premium, —
+это одна правка.
 
-Reference `ffmpeg` command to package a single title as HLS with this ladder:
+Пример команды `ffmpeg`, чтобы упаковать один тайтл в HLS с этой лестницей:
 
 ```bash
 ffmpeg -i source.mov \
@@ -60,23 +62,24 @@ ffmpeg -i source.mov \
   "out/%v/stream.m3u8"
 ```
 
-Aligned key frames (`keyint=60` at 6 s segments) are what make renditions
-switchable without a visible stutter.
+Выровненные ключевые кадры (`keyint=60` при сегментах по 6 с) — это именно то,
+что позволяет переключать варианты качества без заметного рывка.
 
-## Providers
+## Провайдеры
 
 ### `MockVideoProvider` (`VIDEO_PROVIDER=mock`)
 
-For development and self-hosted origins.
+Для разработки и собственных origin-серверов.
 
-- An absolute `hlsUrl` is returned as-is — useful for external test streams.
-- A relative path is turned into a short-lived signed URL against
+- Абсолютный `hlsUrl` возвращается как есть — удобно для внешних тестовых
+  потоков.
+- Относительный путь превращается в короткоживущий подписанный URL относительно
   `VIDEO_CDN_BASE_URL`.
 
 ### `CloudVideoProvider` (`VIDEO_PROVIDER=cloud`)
 
-For a hosted platform (Mux, Cloudflare Stream, Bunny, an in-house packager).
-Expected contract:
+Для хостинговой платформы (Mux, Cloudflare Stream, Bunny, собственный
+упаковщик). Ожидаемый контракт:
 
 ```http
 POST {VIDEO_API_BASE_URL}/playback
@@ -86,14 +89,14 @@ Authorization: Bearer {VIDEO_API_KEY}
 200 { "hlsUrl": "https://…", "fallbackUrl": null, "expiresAt": "…" }
 ```
 
-Optionally `POST /subtitles` returning `{ subtitles: [...] }`; locally
-configured tracks always win, since those are what the operator uploaded.
+Опционально `POST /subtitles`, возвращающий `{ subtitles: [...] }`; локально
+настроенные дорожки всегда в приоритете, поскольку именно их загрузил оператор.
 
-With no API base configured it degrades to signing the CDN directly — the right
-behaviour for a plain origin + edge setup. The API key never leaves the server
-in any path.
+Если базовый URL API не задан, провайдер деградирует до прямой подписи CDN — это
+правильное поведение для схемы «обычный origin плюс edge». Ключ API ни при
+каком пути не покидает сервер.
 
-### Adding a provider
+### Как добавить провайдера
 
 ```ts
 export class MyVideoProvider implements VideoProvider {
@@ -104,74 +107,83 @@ export class MyVideoProvider implements VideoProvider {
 }
 ```
 
-Register it in `apps/api/src/providers/video/index.ts` and add the key to the
-`VIDEO_PROVIDER` enum. `WatchService` is untouched.
+Зарегистрируйте его в `apps/api/src/providers/video/index.ts` и добавьте ключ в
+enum `VIDEO_PROVIDER`. `WatchService` при этом не меняется.
 
-## Signed URLs
+## Подписанные URL
 
-`signCdnUrl()` produces exactly what nginx's `secure_link` module verifies:
+`signCdnUrl()` формирует ровно то, что проверяет модуль nginx `secure_link`:
 
 ```
 {CDN}/{path}?expires={unix}&md5={base64url(md5(expires + path + cid + secret))}
 ```
 
-The secret is **last** in the digest string (nginx's documented recipe), and the
-optional `cid` binds the link to one pseudonymous viewer. The matching edge
-configuration:
+Секрет идёт **последним** в строке для хеша (это документированный рецепт
+nginx), а необязательный `cid` привязывает ссылку к одному псевдонимному
+зрителю. Соответствующая конфигурация edge:
 
 ```nginx
 location /vod/ {
     secure_link $arg_md5,$arg_expires;
     secure_link_md5 "$arg_expires$uri$arg_cid__VIDEO_SIGNING_KEY__";
-    if ($secure_link = "")  { return 403; }   # tampered
-    if ($secure_link = "0") { return 410; }   # expired
+    if ($secure_link = "")  { return 403; }   # подделана
+    if ($secure_link = "0") { return 410; }   # истекла
     alias /srv/vod/;
 }
 ```
 
-`__VIDEO_SIGNING_KEY__` is templated in at deploy time — nginx cannot read a
-secret from the environment. See [DEPLOYMENT.md](DEPLOYMENT.md).
+`__VIDEO_SIGNING_KEY__` подставляется на этапе развёртывания — nginx не умеет
+читать секрет из окружения. См. [DEPLOYMENT.md](DEPLOYMENT.md).
 
-Using a CDN with its own scheme (CloudFront signed URLs, Cloudflare token auth)?
-Implement that scheme inside a `VideoProvider` instead; nothing else changes.
+Используете CDN со своей схемой (подписанные URL CloudFront, token auth у
+Cloudflare)? Реализуйте эту схему внутри `VideoProvider` — больше ничего менять
+не придётся.
 
-Because the URL expires, the player treats a `401`/`403`/`410` on the manifest
-as "re-ticket": it asks the page for a fresh URL. That retry is **bounded** (two
-manifest retries in the engine, two page reloads) so an unreachable origin
-surfaces an error instead of looping.
+Поскольку URL истекает, плеер трактует `401`/`403`/`410` на манифесте как
+«нужен новый тикет» и запрашивает у страницы свежий URL. Этот повтор
+**ограничен** (два повтора манифеста в движке, две перезагрузки страницы),
+поэтому недоступный origin приводит к ошибке, а не к бесконечному циклу.
 
-## Player
+## Плеер
 
-`apps/web/composables/usePlayerEngine.ts` + `components/player/VideoPlayer.vue`.
+`apps/web/composables/usePlayerEngine.ts` плюс
+`components/player/VideoPlayer.vue`.
 
-- **Delivery**: native HLS on Apple platforms (keeps AirPlay, PiP and the system
-  fullscreen control); HLS.js elsewhere.
-- **Quality**: `hls.autoLevelCapping` is set to the highest rendition the plan
-  allows, so ABR itself cannot exceed the entitlement. Locked entries appear in
-  the menu with a padlock and open the upgrade prompt.
-- **Subtitles**: `<track>` elements from the playback DTO, toggled through
-  `textTracks`; off by default.
-- **Resume**: `startPositionSeconds`, rewound 5 s so the cut feels natural;
-  progress is reported every 15 s and on pause, unload and tab hide.
-- **Controls**: play/pause, seek (drag on desktop, double-tap thirds on touch),
-  volume (pointer devices only — phones own that with hardware keys),
-  fullscreen with landscape orientation lock, subtitles, quality, next episode.
-- **Keyboard**: `space`/`k` play-pause, `←/→` ±5 s, `j/l` ±10 s, `↑/↓` volume,
-  `m` mute, `f` fullscreen, `c` captions.
-- **Recovery**: network errors retry, media errors reset the decoder, expiry
-  re-tickets — each bounded.
+- **Доставка**: нативный HLS на платформах Apple (сохраняет AirPlay, PiP и
+  системный элемент полноэкранного режима); HLS.js во всех остальных случаях.
+- **Качество**: `hls.autoLevelCapping` выставляется на максимальный вариант,
+  разрешённый тарифом, поэтому сам ABR не может выйти за пределы прав.
+  Заблокированные пункты видны в меню с замком и открывают предложение перейти
+  на Premium.
+- **Субтитры**: элементы `<track>` из DTO воспроизведения, переключаются через
+  `textTracks`; по умолчанию выключены.
+- **Продолжение**: `startPositionSeconds` с откатом на 5 с назад, чтобы стык
+  ощущался естественно; прогресс отправляется каждые 15 с, а также при паузе,
+  закрытии и скрытии вкладки.
+- **Элементы управления**: воспроизведение и пауза, перемотка (перетаскивание на
+  десктопе, двойной тап по трети экрана на тач-устройствах), громкость (только
+  на устройствах с указателем — на телефонах ею владеют аппаратные кнопки),
+  полный экран с блокировкой ландшафтной ориентации, субтитры, качество,
+  следующий эпизод.
+- **Клавиатура**: `space`/`k` — воспроизведение и пауза, `←/→` — ±5 с, `j/l` —
+  ±10 с, `↑/↓` — громкость, `m` — без звука, `f` — полный экран, `c` —
+  субтитры.
+- **Восстановление**: сетевые ошибки повторяются, ошибки медиа сбрасывают
+  декодер, истечение приводит к запросу нового тикета — и всё это ограничено по
+  числу попыток.
 
-## Content and licensing
+## Контент и лицензирование
 
-Store only assets you own or are licensed to distribute. Every title carries a
-`licenseNote`, which the public page renders under "Licence and attribution" —
-use it for the licence, the rights holder and any attribution the licence
-requires.
+Храните только те ассеты, которыми владеете или которые имеете право
+распространять. У каждого тайтла есть `licenseNote`, и публичная страница
+показывает его в разделе «Лицензия и атрибуция» — используйте это поле для
+лицензии, правообладателя и любой атрибуции, которую требует лицензия.
 
-The demo catalogue is entirely **fictional placeholder metadata**. Its playable
-assets are well-known openly licensed sample streams (Blender Foundation open
-movies, distributed as public test streams, plus Apple's HLS reference stream),
-each attributed in its `licenseNote`. Replace them before running in production.
+Демо-каталог целиком состоит из **выдуманных метаданных**. Воспроизводимые
+ассеты в нём — это известные открыто лицензированные тестовые потоки (открытые
+фильмы Blender Foundation, распространяемые как публичные тестовые потоки, плюс
+эталонный HLS-поток Apple), и у каждого указана атрибуция в `licenseNote`.
+Замените их, прежде чем работать в продакшене.
 
-There is deliberately no scraping, no third-party stream extraction and no DRM
-circumvention anywhere in this codebase, and none should be added.
+В этой кодовой базе намеренно нет ни скрапинга, ни извлечения сторонних
+потоков, ни обхода DRM — и добавлять это не следует.

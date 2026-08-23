@@ -1,14 +1,14 @@
-# Deployment
+# Развёртывание
 
-## Topology
+## Топология
 
 ```
                     ┌──────────────┐
-   Internet ───────►│ Load balancer │  TLS termination
+   Интернет ───────►│ Балансировщик │  терминация TLS
                     └───────┬───────┘
                             │
                      ┌──────▼──────┐
-                     │ Nginx       │  routing · cache · signed video URLs
+                     │ Nginx       │  маршруты · кэш · подписанные URL видео
                      └──┬───┬───┬──┘
                         │   │   │
               ┌─────────▼┐ ┌▼──────────┐ ┌▼──────────┐
@@ -19,7 +19,7 @@
                                   │ Postgres │ │  Redis   │
                                   └──────────┘ └──────────┘
               ┌──────────────────────────────────────────────┐
-              │ CDN / video origin  (HLS manifests+segments) │
+              │ CDN / видео-origin (манифесты HLS + сегменты) │
               └──────────────────────────────────────────────┘
 ```
 
@@ -27,7 +27,7 @@
 
 ```bash
 cp .env.example .env
-# Generate real secrets:
+# Сгенерируйте настоящие секреты:
 for key in JWT_SECRET JWT_REFRESH_SECRET COOKIE_SECRET VIDEO_SIGNING_KEY ANALYTICS_SALT; do
   echo "$key=$(openssl rand -base64 48)"
 done
@@ -36,60 +36,63 @@ docker compose up -d --build
 docker compose logs -f api
 ```
 
-Everything is served through Nginx on `HTTP_PORT` (default 8080):
+Всё отдаётся через Nginx на порту `HTTP_PORT` (по умолчанию 8080):
 
-| Path | Target |
-| --- | --- |
-| `/` | web |
-| `/admin/` | admin |
-| `/api/` | api |
-| `/api/placeholder/`, `/api/static/` | api, cached at the edge |
-| `/vod/` | video origin, signature-validated |
-| `/healthz` | Nginx itself |
+| Путь                                | Куда идёт                         |
+| ----------------------------------- | --------------------------------- |
+| `/`                                 | web                               |
+| `/admin/`                           | admin                             |
+| `/api/`                             | api                               |
+| `/api/placeholder/`, `/api/static/` | api, с кэшированием на edge       |
+| `/vod/`                             | видео-origin, с проверкой подписи |
+| `/healthz`                          | сам Nginx                         |
 
-Scale the stateless tiers:
+Масштабирование слоёв без состояния:
 
 ```bash
 docker compose up -d --scale api=3 --scale web=2
 ```
 
-Postgres and Redis are single instances here. For production use managed
-services or a replicated setup, and point `DATABASE_URL` / `REDIS_URL` at them.
+Postgres и Redis здесь в одном экземпляре. Для продакшена используйте
+управляемые сервисы или репликацию и направьте на них `DATABASE_URL` /
+`REDIS_URL`.
 
-## Migrations
+## Миграции
 
-The API entrypoint runs `prisma migrate deploy` on start
-(`RUN_MIGRATIONS=true`), which is idempotent and never generates migrations.
+Entrypoint API выполняет `prisma migrate deploy` при старте
+(`RUN_MIGRATIONS=true`); команда идемпотентна и никогда не создаёт новые
+миграции.
 
-With several API replicas, prefer a dedicated release step so exactly one
-process migrates:
+При нескольких репликах API лучше сделать отдельный шаг релиза, чтобы миграцию
+выполнял ровно один процесс:
 
 ```bash
 RUN_MIGRATIONS=false docker compose up -d api
 docker compose run --rm -e RUN_MIGRATIONS=true api pnpm exec prisma migrate deploy
 ```
 
-Load the demo catalogue once (never in production):
+Загрузить демо-каталог один раз (никогда в продакшене):
 
 ```bash
 RUN_SEED=true docker compose up -d api
 ```
 
-## Nginx and the video origin
+## Nginx и видео-origin
 
-The signing key must be templated into the config — nginx cannot read a secret
-from the environment:
+Ключ подписи нужно подставить в конфигурацию — nginx не умеет читать секрет из
+окружения:
 
 ```bash
 sed "s|__VIDEO_SIGNING_KEY__|${VIDEO_SIGNING_KEY}|" \
   infra/nginx/nginx.conf > /tmp/nginx.conf
-# mount /tmp/nginx.conf instead of the template
+# монтируйте /tmp/nginx.conf вместо шаблона
 ```
 
-Or template it in your image build / config-management step. Keep the rendered
-file out of version control.
+Либо подставляйте его при сборке образа или на шаге управления конфигурацией.
+Готовый файл не должен попадать в систему контроля версий.
 
-Mount packaged HLS output at `/srv/vod` (`VOD_DIR`, default `./storage/vod`):
+Смонтируйте упакованный результат HLS в `/srv/vod` (`VOD_DIR`, по умолчанию
+`./storage/vod`):
 
 ```
 storage/vod/
@@ -99,16 +102,17 @@ storage/vod/
     1/stream.m3u8  …
 ```
 
-Then set the rendition's `hlsUrl` to `/my-film/master.m3u8` (relative → signed)
-and `VIDEO_CDN_BASE_URL=https://your-host/vod`.
+Затем задайте у варианта качества `hlsUrl` равным `/my-film/master.m3u8`
+(относительный путь → будет подписан) и `VIDEO_CDN_BASE_URL=https://your-host/vod`.
 
-Using a CDN instead: point `VIDEO_CDN_BASE_URL` at it, drop the `/vod/`
-location, and implement the CDN's own signing scheme in a `VideoProvider`.
+Если вместо этого используется CDN: направьте на него `VIDEO_CDN_BASE_URL`,
+уберите блок `location /vod/` и реализуйте собственную схему подписи этого CDN в
+`VideoProvider`.
 
 ## TLS
 
-Either terminate at the load balancer (simplest — keep Nginx on port 80 inside
-the network), or add a certificate to Nginx:
+Либо терминируйте на балансировщике (самый простой путь — оставить Nginx на
+порту 80 внутри сети), либо добавьте сертификат в Nginx:
 
 ```nginx
 server {
@@ -118,7 +122,7 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/streambox.example/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_prefer_server_ciphers off;
-    # … the location blocks from infra/nginx/nginx.conf …
+    # … блоки location из infra/nginx/nginx.conf …
 }
 server {
     listen 80;
@@ -127,90 +131,92 @@ server {
 }
 ```
 
-With TLS live, set `COOKIE_SECURE=true`, a real `COOKIE_DOMAIN`, and
-`CORS_ORIGINS` to the exact https origins.
+Когда TLS работает, выставьте `COOKIE_SECURE=true`, реальный `COOKIE_DOMAIN` и
+`CORS_ORIGINS` с точными https-origin'ами.
 
-## Production checklist
+## Чек-лист перед продакшеном
 
-**Secrets and config**
+**Секреты и конфигурация**
 
-- [ ] Fresh `JWT_SECRET`, `JWT_REFRESH_SECRET`, `COOKIE_SECRET`,
-      `VIDEO_SIGNING_KEY`, `ANALYTICS_SALT` (the API refuses example values)
-- [ ] `NODE_ENV=production`, `COOKIE_SECURE=true`, real `COOKIE_DOMAIN`
-- [ ] `CORS_ORIGINS` limited to your origins
-- [ ] `PUBLIC_API_URL`, `WEB_URL`, `NUXT_PUBLIC_*` pointing at real hostnames
+- [ ] Новые `JWT_SECRET`, `JWT_REFRESH_SECRET`, `COOKIE_SECRET`,
+      `VIDEO_SIGNING_KEY`, `ANALYTICS_SALT` (API отвергает примерные значения)
+- [ ] `NODE_ENV=production`, `COOKIE_SECURE=true`, реальный `COOKIE_DOMAIN`
+- [ ] `CORS_ORIGINS` ограничен вашими origin'ами
+- [ ] `PUBLIC_API_URL`, `WEB_URL`, `NUXT_PUBLIC_*` указывают на реальные хосты
 
-**Providers**
+**Провайдеры**
 
-- [ ] `VIDEO_PROVIDER` + credentials; `VIDEO_CDN_BASE_URL` reachable
-- [ ] `AD_PROVIDER` + `AD_CLIENT_ID`; ad unit paths set on each placement
-- [ ] `PAYMENT_PROVIDER=stripe` with price ids and webhook secret; webhook
-      pointed at `POST /subscription/webhook`
-- [ ] `STORAGE_PROVIDER=s3` with bucket and credentials
-- [ ] `MAIL_PROVIDER=smtp` (otherwise reset links only reach the log)
+- [ ] `VIDEO_PROVIDER` и учётные данные; `VIDEO_CDN_BASE_URL` доступен
+- [ ] `AD_PROVIDER` и `AD_CLIENT_ID`; пути рекламных блоков заданы у каждого места
+- [ ] `PAYMENT_PROVIDER=stripe` с идентификаторами цен и секретом вебхука;
+      вебхук направлен на `POST /subscription/webhook`
+- [ ] `STORAGE_PROVIDER=s3` с бакетом и учётными данными
+- [ ] `MAIL_PROVIDER=smtp` (иначе ссылки сброса дойдут только до лога)
 
-**Content and policy**
+**Контент и политика**
 
-- [ ] Demo titles removed; real catalogue published
-- [ ] Every title has a `licenseNote`
-- [ ] Ad frequency policy reviewed
-- [ ] Legal pages reviewed by counsel for your jurisdiction
+- [ ] Демо-тайтлы удалены, реальный каталог опубликован
+- [ ] У каждого тайтла заполнен `licenseNote`
+- [ ] Политика частоты рекламы просмотрена
+- [ ] Юридические страницы проверены юристом для вашей юрисдикции
 
-**Operations**
+**Эксплуатация**
 
-- [ ] Postgres backups with a *tested* restore
-- [ ] `scripts/maintenance.mjs` scheduled
-- [ ] Log shipping (the API emits structured JSON)
-- [ ] Alerts on `/health/ready`, error rate and p95 latency
-- [ ] `pnpm audit --prod` in CI
+- [ ] Бэкапы Postgres с _проверенным_ восстановлением
+- [ ] `scripts/maintenance.mjs` поставлен в расписание
+- [ ] Отправка логов настроена (API пишет структурированный JSON)
+- [ ] Алерты на `/health/ready`, долю ошибок и p95 задержки
+- [ ] `pnpm audit --prod` в CI
 
-## Health checks
+## Проверки состояния
 
-| Endpoint | Use |
-| --- | --- |
-| `GET /health` | Liveness — restart the container if it fails |
-| `GET /health/ready` | Readiness — remove from rotation if it fails; 503 when Postgres is unreachable, Redis reported but not fatal |
+| Эндпоинт            | Для чего                                                                                                                         |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`       | Живость — при отказе перезапустить контейнер                                                                                     |
+| `GET /health/ready` | Готовность — при отказе вывести из ротации; 503, если недоступен Postgres, состояние Redis сообщается, но не считается критичным |
 
-## Observability
+## Наблюдаемость
 
-The API logs one structured line per request with `requestId`, `userId`,
-`method`, `path`, `statusCode` and `durationMs`; errors carry the same `errorId`
-returned to the client, so a user report maps to a log line directly. Set
-`LOG_LEVEL=info` in production (`debug` is noisy, `trace` logs SQL).
+API пишет одну структурированную строку на запрос с `requestId`, `userId`,
+`method`, `path`, `statusCode` и `durationMs`; у ошибок тот же `errorId`, что
+возвращается клиенту, поэтому жалоба пользователя напрямую отображается в строку
+лога. В продакшене ставьте `LOG_LEVEL=info` (`debug` шумный, `trace` логирует
+SQL).
 
-Worth alerting on: `AD_ERROR` rate (a broken creative or a network outage),
-`auth.refresh_reuse_detected` (possible token theft), readiness failures, p95 on
-`/watch/:id`.
+Стоит завести алерты на: долю `AD_ERROR` (сломанный креатив или сбой сети),
+`auth.refresh_reuse_detected` (возможная кража токена), отказы готовности, p95
+на `/watch/:id`.
 
-## Maintenance job
+## Задача обслуживания
 
 ```bash
 node scripts/maintenance.mjs
-# or inside compose:
+# или внутри compose:
 docker compose exec api node dist/../../../scripts/maintenance.mjs
 ```
 
-Prunes expired and revoked tokens and expires lapsed subscriptions. Daily is
-plenty. Subscription expiry is also applied lazily on read, so a missed run
-never grants free Premium.
+Удаляет истёкшие и отозванные токены и закрывает просроченные подписки. Раз в
+сутки более чем достаточно. Истечение подписки также применяется лениво при
+чтении, поэтому пропущенный запуск никогда не даёт бесплатный Premium.
 
-## Zero-downtime updates
+## Обновление без простоя
 
-1. Build and push the new images.
-2. Run migrations as a separate step (keep them backwards compatible with the
-   running version — add columns before you use them, drop them a release later).
-3. Roll `api`, then `web`/`admin`.
-4. Watch `/health/ready` and the error rate before continuing.
+1. Соберите и загрузите новые образы.
+2. Выполните миграции отдельным шагом (они должны быть обратно совместимы с
+   работающей версией — добавляйте колонки до того, как начнёте их
+   использовать, и удаляйте на релиз позже).
+3. Обновляйте `api`, затем `web`/`admin`.
+4. Прежде чем продолжать, следите за `/health/ready` и долей ошибок.
 
-Because the API is stateless and sessions live in Postgres, a rolling restart
-does not sign anyone out.
+Поскольку API не хранит состояния, а сессии живут в Postgres, поочерёдный
+перезапуск никого не выкидывает из аккаунта.
 
-## Where the bottleneck will be
+## Где окажется узкое место
 
-| Symptom | Look at |
-| --- | --- |
-| Slow catalogue | Redis hit rate, then the `(status, …)` indexes |
-| Slow search | pg_trgm indexes present? `EXPLAIN` the ILIKE query |
-| Slow dashboard | Move reporting to a read replica; roll up event tables |
-| Player buffering | Video CDN, not the API — the API only mints URLs |
-| High API CPU | Add replicas; check Argon2 cost against your login rate |
+| Симптом                    | Куда смотреть                                                      |
+| -------------------------- | ------------------------------------------------------------------ |
+| Медленный каталог          | Доля попаданий в Redis, затем индексы `(status, …)`                |
+| Медленный поиск            | Есть ли индексы pg_trgm? Сделайте `EXPLAIN` запроса с ILIKE        |
+| Медленный дашборд          | Перенесите отчётность на read-реплику; агрегируйте таблицы событий |
+| Плеер буферизует           | Видео-CDN, а не API — API лишь выпускает URL                       |
+| Высокая загрузка CPU у API | Добавьте реплики; сверьте стоимость Argon2 с вашей частотой входов |

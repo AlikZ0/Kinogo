@@ -1,118 +1,125 @@
-# Privacy
+# Приватность
 
-The user-facing policy lives at `/privacy`, `/cookie-policy` and `/advertising`.
-This document is the engineering view: what is actually stored, where, and why.
+Политика для пользователей находится на страницах `/privacy`, `/cookie-policy`
+и `/advertising`. Этот документ — инженерный взгляд: что фактически хранится,
+где и зачем.
 
-## Design rules
+## Принципы проектирования
 
-1. **Collect the minimum.** No name, no phone number, no address, no payment
-   details (the payment provider holds those).
-2. **Pseudonymise at the boundary.** IPs, user agents and session ids are salted
-   and hashed in the request pipeline; the raw values never reach a table.
-3. **Consent gates the third parties, not the service.** Declining analytics or
-   advertising degrades nothing a viewer cares about.
-4. **First-party analytics stay first-party.** `AnalyticsProvider` writes to our
-   own database; forwarding to an ad platform is a different interface entirely.
+1. **Собирать минимум.** Ни имени, ни телефона, ни адреса, ни платёжных данных
+   (последние лежат у платёжного провайдера).
+2. **Псевдонимизировать на границе.** IP-адреса, user-agent и идентификаторы
+   сессий солятся и хешируются в конвейере запроса; исходные значения не
+   доходят ни до одной таблицы.
+3. **Согласие ограничивает третьи стороны, а не сервис.** Отказ от аналитики
+   или рекламы не ухудшает ничего, что важно зрителю.
+4. **Собственная аналитика остаётся собственной.** `AnalyticsProvider` пишет в
+   нашу базу; передача данных рекламной платформе — это совершенно другой
+   интерфейс.
 
-## What is stored
+## Что хранится
 
-| Data | Table | Purpose | Retention |
-| --- | --- | --- | --- |
-| Email | `User` | Identity, password reset, service notices | Until deletion |
-| Argon2id hash | `User` | Sign-in | Until changed or deleted |
-| Display name (optional) | `User` | UI | Until cleared |
-| Terms acceptance timestamp | `User` | Compliance evidence | Until deletion |
-| Watch progress | `WatchHistory` | Resume, "continue watching" | Until cleared by the user |
-| Favourites | `Favorite` | The saved list | Until removed |
-| Subscription state | `Subscription` | Entitlement, billing history | Statutory billing retention |
-| Refresh token hash + hashed UA/IP | `RefreshToken` | Session management, theft detection | Until expiry, then pruned |
-| Salted session hash | `AnalyticsEvent`, `AdEvent`, `ConsentRecord` | Frequency capping, measurement | Rolling window |
-| Salted IP hash | `AuditLog` | Abuse investigation | Short |
-| Consent decisions | `ConsentRecord` | Proof of consent | Append-only history |
-| Admin actions | `AuditLog` | Accountability | Long-lived by design |
+| Данные                                  | Таблица                                      | Зачем                                              | Срок хранения                              |
+| --------------------------------------- | -------------------------------------------- | -------------------------------------------------- | ------------------------------------------ |
+| Email                                   | `User`                                       | Идентификация, сброс пароля, служебные уведомления | До удаления                                |
+| Хеш Argon2id                            | `User`                                       | Вход                                               | До смены или удаления                      |
+| Отображаемое имя (необязательно)        | `User`                                       | Интерфейс                                          | До очистки                                 |
+| Отметка о принятии условий              | `User`                                       | Подтверждение соответствия требованиям             | До удаления                                |
+| Прогресс просмотра                      | `WatchHistory`                               | Продолжение, «продолжить просмотр»                 | До очистки пользователем                   |
+| Избранное                               | `Favorite`                                   | Сохранённый список                                 | До удаления                                |
+| Состояние подписки                      | `Subscription`                               | Права доступа, история платежей                    | По требованиям законодательства к биллингу |
+| Хеш refresh-токена + хешированные UA/IP | `RefreshToken`                               | Управление сессиями, обнаружение кражи             | До истечения, затем удаляется              |
+| Посоленный хеш сессии                   | `AnalyticsEvent`, `AdEvent`, `ConsentRecord` | Ограничение частоты показов, измерения             | Скользящее окно                            |
+| Посоленный хеш IP                       | `AuditLog`                                   | Разбор злоупотреблений                             | Короткий                                   |
+| Решения о согласии                      | `ConsentRecord`                              | Доказательство согласия                            | История только на добавление               |
+| Действия администраторов                | `AuditLog`                                   | Подотчётность                                      | Долгосрочно по замыслу                     |
 
-Never stored anywhere: raw IP addresses, raw user-agent strings, device
-identifiers, advertising ids, precise location, payment instrument data.
+Не хранится нигде и никогда: IP-адреса в открытом виде, строки user-agent в
+открытом виде, идентификаторы устройств, рекламные идентификаторы, точная
+геолокация, данные платёжных инструментов.
 
-## Pseudonymisation
+## Псевдонимизация
 
 ```ts
-pseudonymise(value, ANALYTICS_SALT)  // HMAC-SHA256, truncated to 32 hex chars
+pseudonymise(value, ANALYTICS_SALT) // HMAC-SHA256, обрезанный до 32 hex-символов
 ```
 
-Applied in the `identity` plugin before any handler runs. The salt is a server
-secret; rotating it severs the link between old and new data.
+Применяется в плагине `identity` до запуска любого обработчика. Соль — это
+серверный секрет; её смена разрывает связь между старыми и новыми данными.
 
-The browser's session id is a random value in `localStorage`, sent as
-`X-Session-Id`. It is *not* a cookie and never leaves as-is — the server stores
-only its hash. This is what lets ad frequency capping and analytics work without
-a durable tracking identifier.
+Идентификатор сессии браузера — случайное значение в `localStorage`, которое
+отправляется в заголовке `X-Session-Id`. Это _не_ cookie, и в исходном виде он
+никуда не уходит — сервер хранит только его хеш. Именно это позволяет
+ограничивать частоту показов рекламы и вести аналитику без долговременного
+отслеживающего идентификатора.
 
-## Consent model
+## Модель согласий
 
-Three categories:
+Три категории:
 
-| Category | Default | Effect when withheld |
-| --- | --- | --- |
-| Essential | always on | — (sign-in, CSRF, consent record, playback preferences) |
-| Analytics | off | Events are still counted, but `userId` and `sessionHash` are stripped, leaving anonymous aggregates |
-| Advertising | off | No ad request is made, no ad SDK is loaded, slots stay empty or show first-party promotions |
+| Категория   | По умолчанию    | Что происходит при отказе                                                                                           |
+| ----------- | --------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Необходимые | всегда включены | — (вход, CSRF, запись о согласии, настройки воспроизведения)                                                        |
+| Аналитика   | выключена       | События по-прежнему считаются, но `userId` и `sessionHash` вырезаются — остаются анонимные агрегаты                 |
+| Реклама     | выключена       | Рекламный запрос не делается, рекламный SDK не загружается, места остаются пустыми или показывают собственные промо |
 
-Enforcement points:
+Точки применения:
 
-- **Browser** — `useConsentStore` gates every ad request and lazily loads SDKs
-  only after consent. Nothing third-party touches the first page load.
-- **Transport** — every API call carries `X-Consent`.
-- **Server** — `AdService` refuses to call a provider without advertising
-  consent; `AnalyticsService` strips visitor-linked fields without analytics
-  consent; `AdService` attaches `userId` to ad events only with advertising
-  consent.
+- **Браузер** — `useConsentStore` контролирует каждый рекламный запрос и
+  подгружает SDK только после согласия. Ничего сторонного не участвует в первой
+  загрузке страницы.
+- **Транспорт** — каждый вызов API несёт заголовок `X-Consent`.
+- **Сервер** — `AdService` отказывается обращаться к провайдеру без согласия на
+  рекламу; `AnalyticsService` вырезает поля, связанные с посетителем, без
+  согласия на аналитику; `AdService` добавляет `userId` к рекламным событиям
+  только при согласии на рекламу.
 
-The decision is stored in a first-party cookie (so SSR and the very first render
-know it) and mirrored to `ConsentRecord` for durable evidence. Bumping
-`CONSENT_VERSION` invalidates existing decisions and re-asks everyone.
+Решение хранится в first-party cookie (чтобы SSR и самый первый рендер о нём
+знали) и дублируется в `ConsentRecord` как долговременное доказательство.
+Повышение `CONSENT_VERSION` аннулирует существующие решения и заново спрашивает
+всех.
 
-The banner presents "Accept all" and "Reject non-essential" with equal
-prominence, plus per-category preferences — a real choice rather than a dark
-pattern.
+Баннер показывает «Принять всё» и «Отклонить необязательные» одинаково заметно,
+плюс настройки по категориям — это реальный выбор, а не тёмный паттерн.
 
-## Subject rights
+## Права субъекта данных
 
-| Right | How |
-| --- | --- |
-| Access / export | `GET /auth/me`, `/history`, `/favorites`, `/subscription` cover the account's data |
-| Rectification | `PATCH /auth/me` |
-| Erasure | Delete the `User` row: `WatchHistory`, `Favorite`, `Subscription` and tokens cascade; analytics and ad events keep `SET NULL` so aggregates survive without the person |
-| Withdraw consent | Footer → cookie preferences, any time |
-| Restriction / objection | Operational — contact the operator |
+| Право                    | Как реализовано                                                                                                                                                                                              |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Доступ / экспорт         | `GET /auth/me`, `/history`, `/favorites`, `/subscription` покрывают все данные аккаунта                                                                                                                      |
+| Исправление              | `PATCH /auth/me`                                                                                                                                                                                             |
+| Удаление                 | Удаление строки `User`: `WatchHistory`, `Favorite`, `Subscription` и токены удаляются каскадом; у событий аналитики и рекламы стоит `SET NULL`, поэтому агрегаты сохраняются, но уже без привязки к человеку |
+| Отзыв согласия           | Футер → настройки cookie, в любой момент                                                                                                                                                                     |
+| Ограничение / возражение | Организационно — обращение к оператору                                                                                                                                                                       |
 
-Clearing history (`DELETE /history`) is available to every user without asking
-support.
+Очистка истории (`DELETE /history`) доступна любому пользователю без обращения
+в поддержку.
 
-## Third parties
+## Третьи стороны
 
-| Party | Receives | Gate |
-| --- | --- | --- |
-| Ad network | What its SDK needs to serve and measure an ad | Advertising consent |
-| Payment provider | Email and the plan, plus card data entered directly on its own page | Necessary for the contract |
-| Video provider | The asset id being requested and a pseudonymous viewer hash | Necessary for the service |
-| Object storage | Operator-uploaded artwork only | Necessary for the service |
-| Mail provider | Email address and the message | Necessary for the service |
+| Сторона             | Что получает                                                      | Условие                            |
+| ------------------- | ----------------------------------------------------------------- | ---------------------------------- |
+| Рекламная сеть      | То, что нужно её SDK для показа и измерения рекламы               | Согласие на рекламу                |
+| Платёжный провайдер | Email и тариф, плюс данные карты, введённые прямо на его странице | Необходимо для исполнения договора |
+| Видеопровайдер      | Идентификатор запрашиваемого ассета и псевдонимный хеш зрителя    | Необходимо для работы сервиса      |
+| Объектное хранилище | Только обложки, загруженные оператором                            | Необходимо для работы сервиса      |
+| Почтовый провайдер  | Адрес email и текст письма                                        | Необходимо для работы сервиса      |
 
-No account identifier, email address or watch history is sent to an ad network.
+Ни идентификатор аккаунта, ни адрес email, ни история просмотров рекламной сети
+не передаются.
 
-## Retention and housekeeping
+## Сроки хранения и обслуживание
 
-`scripts/maintenance.mjs` prunes expired and revoked tokens and expires lapsed
-subscriptions. Run it from cron (daily is fine).
+`scripts/maintenance.mjs` удаляет истёкшие и отозванные токены и закрывает
+просроченные подписки. Ставьте его в cron (раз в сутки достаточно).
 
-At real volume, add a rollup + drop for `AnalyticsEvent` and `AdEvent`: keep raw
-rows for 30–90 days, keep aggregates indefinitely. The dashboard already reads
-through a service, so switching it to a summary table is a service change, not a
-schema-wide rewrite.
+На реальных объёмах добавьте агрегацию с удалением для `AnalyticsEvent` и
+`AdEvent`: сырые строки хранить 30–90 дней, агрегаты — бессрочно. Дашборд уже
+читает данные через сервис, поэтому переключение его на сводную таблицу — это
+изменение в сервисе, а не переделка всей схемы.
 
-## Children
+## Дети
 
-Accounts are not intended for users below the age of valid consent in their
-jurisdiction. Age ratings are attached to every title and shown on cards, detail
-pages and in the catalogue filters.
+Аккаунты не предназначены для пользователей младше возраста, с которого их
+согласие действительно в их юрисдикции. Возрастной рейтинг привязан к каждому
+тайтлу и показывается на карточках, страницах деталей и в фильтрах каталога.

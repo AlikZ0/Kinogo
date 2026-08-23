@@ -1084,6 +1084,9 @@ absent and 1080p is available.
 
 ## Documentation
 
+> The documents in `docs/` are written in Russian, the project's primary
+> documentation language.
+
 | Document                                | Contents                                                        |
 | --------------------------------------- | --------------------------------------------------------------- |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Services, request flow, provider abstractions, caching, scaling |
