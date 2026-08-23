@@ -1,0 +1,25 @@
+@import 'tailwindcss/base';
+@import 'tailwindcss/components';
+@import 'tailwindcss/utilities';
+@import '../../../../packages/ui/src/styles/base.css';
+
+@layer components {
+  /* Table primitives shared by every management screen. */
+  .adm-table {
+    @apply w-full border-collapse text-left text-sm;
+  }
+  .adm-table th {
+    @apply whitespace-nowrap border-b border-white/10 px-3 py-2.5 text-xs font-semibold uppercase
+           tracking-wide text-slate-500;
+  }
+  .adm-table td {
+    @apply border-b border-white/5 px-3 py-2.5 align-middle text-slate-200;
+  }
+  .adm-table tbody tr:hover {
+    @apply bg-white/[0.03];
+  }
+
+  .adm-stat {
+    @apply rounded-xl bg-ink-850 p-4 ring-1 ring-white/5;
+  }
+}
