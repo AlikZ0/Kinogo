@@ -91,12 +91,23 @@ export class Cache {
 
   /** Raw counter read (INCR values are plain integers, not JSON). */
   async rawCount(key: string): Promise<number> {
+    return (await this.rawCountOrNull(key)) ?? 0
+  }
+
+  /**
+   * Raw counter read that distinguishes "zero" from "unknown".
+   *
+   * Returns `null` when the counter cannot be read at all, so a caller can
+   * decide whether an unknown count should fail open or closed.
+   */
+  async rawCountOrNull(key: string): Promise<number | null> {
     try {
       const raw = await this.redis.get(key)
       const parsed = Number.parseInt(raw ?? '0', 10)
       return Number.isFinite(parsed) ? parsed : 0
-    } catch {
-      return 0
+    } catch (error) {
+      this.log(`cache read failed for ${key}`, error)
+      return null
     }
   }
 

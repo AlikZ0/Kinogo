@@ -14,7 +14,7 @@
     "dev:api": "pnpm --filter @streambox/api dev",
     "dev:web": "pnpm --filter @streambox/web dev",
     "dev:admin": "pnpm --filter @streambox/admin dev",
-    "build": "pnpm --filter \"./packages/**\" build && pnpm --filter \"./apps/**\" build",
+    "build": "pnpm -r --if-present run build",
     "start": "pnpm --parallel --filter \"./apps/**\" start",
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint .",

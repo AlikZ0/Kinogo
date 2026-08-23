@@ -113,8 +113,13 @@ useHead(() => ({
     ? [
         {
           type: 'application/ld+json',
-          // JSON-LD lets search engines render a rich result for the title.
-          innerHTML: JSON.stringify({
+          /*
+           * JSON-LD lets search engines render a rich result for the title.
+           * `<` is escaped: this is written with innerHTML, so a title
+           * containing a closing script tag would otherwise break out of the
+           * surrounding element.
+           */
+          innerHTML: toJsonLd({
             '@context': 'https://schema.org',
             '@type': movie.value.type === 'SERIES' ? 'TVSeries' : 'Movie',
             name: movie.value.title,
@@ -139,6 +144,11 @@ useHead(() => ({
       ]
     : [],
 }))
+
+/** JSON, safe to embed inside a script element. */
+function toJsonLd(value: Record<string, unknown>): string {
+  return JSON.stringify(value).replace(/</g, '\\u003c')
+}
 </script>
 
 <template>

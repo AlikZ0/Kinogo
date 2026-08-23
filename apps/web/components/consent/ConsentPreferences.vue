@@ -70,7 +70,7 @@ async function save() {
               :aria-label="`Allow ${category.title}`"
             />
             <span
-              class="h-6 w-11 rounded-full bg-ink-600 transition peer-checked:bg-brand-500 peer-focus-visible:ring-2 peer-focus-visible:ring-brand-400"
+              class="pointer-events-none h-6 w-11 rounded-full bg-ink-600 transition peer-checked:bg-brand-500 peer-focus-visible:ring-2 peer-focus-visible:ring-brand-400"
             />
             <span
               class="pointer-events-none absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white transition peer-checked:translate-x-5"

@@ -319,6 +319,41 @@ describe('advertising', () => {
     })
   })
 
+  describe('cache outage behaviour', () => {
+    it('refuses video ads when the frequency counter cannot be read', async () => {
+      // Simulate a Redis outage for the counter read only.
+      const original = harness.ctx.cache.rawCountOrNull.bind(harness.ctx.cache)
+      harness.ctx.cache.rawCountOrNull = async () => null
+      try {
+        const response = await harness.app.inject({
+          method: 'GET',
+          url: '/ads/video-preroll',
+          headers: consented(nextSession()),
+        })
+        // Fails closed: better a missing ad than a flood of them.
+        expect(response.json()).toEqual({ ad: null, reason: 'frequency_capped' })
+      } finally {
+        harness.ctx.cache.rawCountOrNull = original
+      }
+    })
+
+    it('still serves banners when the counter is unavailable', async () => {
+      const original = harness.ctx.cache.rawCountOrNull.bind(harness.ctx.cache)
+      harness.ctx.cache.rawCountOrNull = async () => null
+      try {
+        const response = await harness.app.inject({
+          method: 'GET',
+          url: '/ads/home-banner',
+          headers: consented(nextSession()),
+        })
+        // Banners are non-intrusive, so they fail open.
+        expect(response.json().reason).toBe('ok')
+      } finally {
+        harness.ctx.cache.rawCountOrNull = original
+      }
+    })
+  })
+
   describe('placement inventory', () => {
     it('publishes the effective policy for the client', async () => {
       const response = await harness.app.inject({ method: 'GET', url: '/ads/placements/list' })

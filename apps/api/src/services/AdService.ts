@@ -326,7 +326,12 @@ export class AdService {
     const cooldownTtl = await this.cache.ttl(this.cooldownKey(viewer))
     if (cooldownTtl > 0) return 'frequency_capped'
 
-    const used = await this.cache.rawCount(this.frequencyKey(type, viewer))
+    const used = await this.cache.rawCountOrNull(this.frequencyKey(type, viewer))
+    if (used === null) {
+      // Counter unavailable: refuse the video ad rather than risk flooding a
+      // viewer during a cache outage.
+      return 'frequency_capped'
+    }
     if (type === 'PREROLL' && used >= policy.MAX_PREROLL_PER_SESSION) return 'frequency_capped'
     if (type === 'MIDROLL' && used >= policy.MAX_MIDROLL_PER_HOUR) return 'frequency_capped'
     return null
