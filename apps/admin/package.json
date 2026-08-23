@@ -9,7 +9,8 @@
     "start": "node .output/server/index.mjs",
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
-    "typecheck": "nuxt prepare && vue-tsc --noEmit"
+    "typecheck": "nuxt prepare && vue-tsc --noEmit",
+    "test": "echo \"no unit tests in @streambox/admin\" && exit 0"
   },
   "dependencies": {
     "@pinia/nuxt": "^0.9.0",
