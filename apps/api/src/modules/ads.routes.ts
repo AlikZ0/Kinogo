@@ -109,16 +109,18 @@ export const consentRoutes: FastifyPluginAsync = async (app) => {
       { userId: request.auth?.userId ?? null, sessionHash: request.sessionHash },
     )
 
-    // Mirror into a first-party cookie so SSR can decide before hydration.
+    /*
+     * Mirror into a first-party cookie so SSR can decide before hydration.
+     * The value is passed as plain JSON: @fastify/cookie URI-encodes it, and
+     * pre-encoding here would double-encode it and break the client parse.
+     */
     reply.setCookie(
       COOKIE_NAMES.consent,
-      encodeURIComponent(
-        JSON.stringify({
-          analytics: state.analytics,
-          advertising: state.advertising,
-          version: state.version,
-        }),
-      ),
+      JSON.stringify({
+        analytics: state.analytics,
+        advertising: state.advertising,
+        version: state.version,
+      }),
       {
         httpOnly: false,
         sameSite: 'lax',

@@ -29,6 +29,14 @@ const summarySelect = {
 
 type SummaryRow = Prisma.MovieGetPayload<{ select: typeof summarySelect }>
 
+/** Movie row with everything the detail DTO needs. */
+type DetailRow = Prisma.MovieGetPayload<{
+  include: {
+    genres: { include: { genre: true } }
+    seasons: { include: { episodes: true } }
+  }
+}>
+
 export class MovieService {
   constructor(
     private readonly prisma: PrismaClient,
@@ -74,7 +82,13 @@ export class MovieService {
 
   async detail(idOrSlug: string, viewerId?: string | null): Promise<MovieDetail> {
     const cacheKey = Cache.key(CACHE_KEYS.movieDetail, idOrSlug)
-    const movie = await this.cache.wrap(cacheKey, CACHE_TTL.movieDetail, async () => {
+
+    /*
+     * The cache stores the finished DTO, not the Prisma row: a row round-trips
+     * through JSON, which would turn its `Date` fields into strings and make
+     * any later `.toISOString()` call blow up on a cache hit.
+     */
+    const base = await this.cache.wrap(cacheKey, CACHE_TTL.movieDetail, async () => {
       const row = await this.prisma.movie.findFirst({
         where: {
           OR: [{ slug: idOrSlug }, { id: idOrSlug }],
@@ -88,22 +102,41 @@ export class MovieService {
           },
         },
       })
-      return row
+      return row ? this.toDetail(row) : null
     })
 
-    if (!movie) throw notFound('Movie')
+    if (!base) throw notFound('Movie')
 
-    const [isFavorite, progress] = viewerId
-      ? await Promise.all([
-          this.prisma.favorite
-            .findUnique({ where: { userId_movieId: { userId: viewerId, movieId: movie.id } } })
-            .then(Boolean),
-          this.prisma.watchHistory.findUnique({
-            where: { userId_movieId: { userId: viewerId, movieId: movie.id } },
-          }),
-        ])
-      : [false, null]
+    if (!viewerId) return base
 
+    const [isFavorite, progress] = await Promise.all([
+      this.prisma.favorite
+        .findUnique({ where: { userId_movieId: { userId: viewerId, movieId: base.id } } })
+        .then(Boolean),
+      this.prisma.watchHistory.findUnique({
+        where: { userId_movieId: { userId: viewerId, movieId: base.id } },
+      }),
+    ])
+
+    return {
+      ...base,
+      isFavorite,
+      progress: progress
+        ? {
+            progressSeconds: progress.progressSeconds,
+            percent: this.percent(
+              progress.progressSeconds,
+              progress.durationSeconds,
+              base.duration,
+            ),
+            completed: progress.completed,
+          }
+        : null,
+    }
+  }
+
+  /** Maps a fully-included Movie row onto the public detail DTO. */
+  private toDetail(movie: DetailRow): MovieDetail {
     const seasons: SeasonDto[] = (movie.seasons ?? []).map((season) => ({
       id: season.id,
       number: season.number,
@@ -137,20 +170,14 @@ export class MovieService {
       popularity: movie.popularity,
       viewCount: movie.viewCount,
       licenseNote: movie.licenseNote,
-      isFavorite,
+      isFavorite: false,
       genres: movie.genres.map((link) => ({
         id: link.genre.id,
         name: link.genre.name,
         slug: link.genre.slug,
       })),
       seasons: seasons.length > 0 ? seasons : undefined,
-      progress: progress
-        ? {
-            progressSeconds: progress.progressSeconds,
-            percent: this.percent(progress.progressSeconds, progress.durationSeconds, movie.duration),
-            completed: progress.completed,
-          }
-        : null,
+      progress: null,
       createdAt: movie.createdAt.toISOString(),
       updatedAt: movie.updatedAt.toISOString(),
     }

@@ -1,0 +1,5 @@
+{
+  // Nuxt generates the real config (auto-import declarations, module types,
+  // path aliases); we only extend it.
+  "extends": "./.nuxt/tsconfig.json"
+}

@@ -23,8 +23,8 @@ const placeholderRoutes: FastifyPluginAsync = async (app) => {
   })
 
   app.get('/backdrop.svg', async (request, reply) => {
-    const { t, s } = querySchema.parse(request.query)
-    return send(reply, backdrop(t, s))
+    const { t } = querySchema.parse(request.query)
+    return send(reply, backdrop(t))
   })
 
   /**
@@ -157,7 +157,11 @@ function poster(title: string, subtitle?: string): string {
 </svg>`
 }
 
-function backdrop(title: string, subtitle?: string): string {
+/**
+ * Backdrops are purely graphic: the page renders the title itself on top, so
+ * baking text into the artwork would show through as a duplicate.
+ */
+function backdrop(title: string): string {
   const [from, to] = palette(`${title}-backdrop`)
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-label="${escapeXml(title)}">
   <defs>
@@ -175,10 +179,6 @@ function backdrop(title: string, subtitle?: string): string {
   <circle cx="1250" cy="220" r="360" fill="rgba(255,255,255,0.05)"/>
   <circle cx="300" cy="700" r="280" fill="rgba(255,255,255,0.04)"/>
   <rect width="1600" height="900" fill="url(#f)"/>
-  <g font-family="Inter, Helvetica, Arial, sans-serif" fill="#ffffff">
-    <text x="90" y="740" font-size="64" font-weight="800">${escapeXml(title.slice(0, 40))}</text>
-    ${subtitle ? `<text x="90" y="790" font-size="24" fill="rgba(255,255,255,0.72)">${escapeXml(subtitle)}</text>` : ''}
-  </g>
 </svg>`
 }
 
