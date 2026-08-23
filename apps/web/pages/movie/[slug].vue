@@ -10,27 +10,40 @@ const analytics = useAnalytics()
 
 const slug = computed(() => String(route.params.slug))
 
-const { data, error } = await useAsyncData(`movie-${slug.value}`, () =>
-  api<{ movie: MovieDetail }>(`/movies/${slug.value}`),
+/**
+ * Failures are converted to a plain sentinel inside the handler.
+ *
+ * A raw fetch error must never reach `useAsyncData`'s error state: it ends up in
+ * the SSR payload, and serialising it breaks the payload writer — which turns a
+ * clean 404 into a 500 error page. A `{ status }` object always serialises.
+ */
+const { data } = await useAsyncData(`movie-${slug.value}`, () =>
+  api<{ movie: MovieDetail }>(`/movies/${slug.value}`).catch((cause) => ({
+    failedWith: toApiStatus(cause),
+  })),
 )
 
-if (error.value) {
-  /*
-   * Report the real reason. Treating every failure as "not found" hides
-   * throttling and outages behind a misleading 404.
-   */
-  const status = toApiStatus(error.value)
+const failure = computed(() =>
+  data.value && 'failedWith' in data.value ? data.value.failedWith : null,
+)
+
+if (failure.value !== null) {
   throw createError({
-    statusCode: status,
-    statusMessage: status === 404 ? 'Title not found' : 'This title could not be loaded',
+    statusCode: failure.value,
+    statusMessage: failure.value === 404 ? 'Title not found' : 'This title could not be loaded',
     fatal: true,
   })
 }
 
-const movie = computed(() => data.value?.movie ?? null)
+const movie = computed(() =>
+  data.value && 'movie' in data.value ? data.value.movie : null,
+)
 
+// Related titles are a nice-to-have: a failure here must not break the page.
 const { data: related } = await useAsyncData(`related-${slug.value}`, () =>
-  api<{ items: MovieSummary[] }>(`/movies/${slug.value}/related`, { query: { limit: 12 } }),
+  api<{ items: MovieSummary[] }>(`/movies/${slug.value}/related`, { query: { limit: 12 } }).catch(
+    () => ({ items: [] as MovieSummary[] }),
+  ),
 )
 
 const favorite = ref(false)

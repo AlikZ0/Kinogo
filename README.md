@@ -195,7 +195,12 @@ between cases. The e2e suite drives a real browser over the real stack.
 ```bash
 # Point Playwright at a Chromium it did not download itself:
 PLAYWRIGHT_CHROMIUM_PATH=/path/to/chrome pnpm test:e2e
-# Reuse servers you already have running:
+
+# Reuse servers you already started. Start the API with raised limits in that
+# case — one browser driving the whole suite from a single IP legitimately
+# exceeds the production rate limits, and throttled requests look like
+# application failures. (Playwright's own `webServer` does this for you.)
+RATE_LIMIT_MAX=100000 AUTH_RATE_LIMIT_MAX=100000 pnpm dev:api
 E2E_NO_SERVER=1 pnpm test:e2e
 ```
 
