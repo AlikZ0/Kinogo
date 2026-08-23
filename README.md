@@ -1,379 +1,390 @@
 # StreamBox
 
-A production-shaped streaming platform: catalogue, search, HLS playback with an
-advertising layer, accounts, favourites, watch history, recommendations, a
-Premium subscription, an admin panel and first-party analytics.
+Стриминговая платформа промышленного уровня: каталог, поиск, воспроизведение
+HLS с рекламным слоем, аккаунты, избранное, история просмотров, рекомендации,
+подписка Premium, админ-панель и собственная аналитика.
 
-This is a working application, not a mockup — every screen is backed by real
-endpoints, a real database and real caching, and the whole subscribe → activate
-→ ad-free-entitlement loop runs locally with no payment network.
+Это работающее приложение, а не статический макет — за каждым экраном стоят
+настоящие эндпоинты, настоящая база данных и настоящее кэширование, а весь
+цикл «оплата → активация → отключение рекламы» работает локально без
+подключения к платёжной сети.
 
-> **Content licensing.** StreamBox streams only what the operator owns or is
-> licensed to distribute. It contains no scraping, no DRM circumvention and no
-> mechanism for acquiring third-party copies. Assets are referenced through the
-> `VideoProvider` interface, and every title carries a licence/attribution note
-> that is shown on its public page. The demo catalogue is _fictional placeholder
-> metadata_ plus a handful of openly licensed sample streams — see
-> [docs/VIDEO.md](docs/VIDEO.md) before pointing it at real content.
+_English version: [README.en.md](README.en.md)_
 
-| Surface | Dev URL               | Stack                                              |
-| ------- | --------------------- | -------------------------------------------------- |
-| Web app | http://localhost:3000 | Nuxt 3, Vue 3, TypeScript, Pinia, Tailwind, HLS.js |
-| API     | http://localhost:4000 | Fastify 5, TypeScript, Prisma, PostgreSQL, Redis   |
-| Admin   | http://localhost:3001 | Nuxt 3 (SPA)                                       |
+> **О лицензировании контента.** StreamBox отдаёт только то, что оператор
+> платформы создал сам или имеет право распространять. В проекте нет
+> скрапинга, нет обхода DRM и нет никакого механизма получения сторонних
+> копий фильмов. Ассеты подключаются через интерфейс `VideoProvider`, а у
+> каждого тайтла есть примечание о лицензии/атрибуции, которое показывается
+> на его публичной странице. Демо-каталог — это _выдуманные метаданные_ плюс
+> несколько открыто лицензированных тестовых потоков. Прежде чем подключать
+> реальный контент, прочитайте [docs/VIDEO.md](docs/VIDEO.md).
+
+| Поверхность    | URL при разработке    | Стек                                               |
+| -------------- | --------------------- | -------------------------------------------------- |
+| Веб-приложение | http://localhost:3000 | Nuxt 3, Vue 3, TypeScript, Pinia, Tailwind, HLS.js |
+| API            | http://localhost:4000 | Fastify 5, TypeScript, Prisma, PostgreSQL, Redis   |
+| Админка        | http://localhost:3001 | Nuxt 3 (SPA)                                       |
 
 ---
 
-## Contents
+## Содержание
 
-- [Quick start](#quick-start)
-- [Feature tour](#feature-tour)
-- [Technology stack](#technology-stack)
-- [Repository layout](#repository-layout)
-- [Architecture](#architecture)
-- [Provider abstractions](#provider-abstractions)
-- [Environment variables](#environment-variables)
-- [Database](#database)
-- [Data model](#data-model)
-- [API reference](#api-reference)
-- [Pages and routes](#pages-and-routes)
-- [Authentication and sessions](#authentication-and-sessions)
-- [Roles and permissions](#roles-and-permissions)
-- [Video and playback](#video-and-playback)
-- [Advertising](#advertising)
-- [Consent and privacy](#consent-and-privacy)
-- [Premium subscriptions](#premium-subscriptions)
-- [Search and recommendations](#search-and-recommendations)
-- [Caching](#caching)
-- [Analytics](#analytics)
+- [Быстрый старт](#быстрый-старт)
+- [Обзор возможностей](#обзор-возможностей)
+- [Технологический стек](#технологический-стек)
+- [Структура репозитория](#структура-репозитория)
+- [Архитектура](#архитектура)
+- [Абстракции провайдеров](#абстракции-провайдеров)
+- [Переменные окружения](#переменные-окружения)
+- [База данных](#база-данных)
+- [Модель данных](#модель-данных)
+- [Справочник API](#справочник-api)
+- [Страницы и маршруты](#страницы-и-маршруты)
+- [Аутентификация и сессии](#аутентификация-и-сессии)
+- [Роли и права](#роли-и-права)
+- [Видео и воспроизведение](#видео-и-воспроизведение)
+- [Реклама](#реклама)
+- [Согласия и приватность](#согласия-и-приватность)
+- [Подписка Premium](#подписка-premium)
+- [Поиск и рекомендации](#поиск-и-рекомендации)
+- [Кэширование](#кэширование)
+- [Аналитика](#аналитика)
 - [SEO](#seo)
-- [Admin panel](#admin-panel)
-- [Mobile and UI](#mobile-and-ui)
-- [Security](#security)
-- [Observability](#observability)
-- [Development](#development)
-- [Script reference](#script-reference)
-- [Testing](#testing)
+- [Админ-панель](#админ-панель)
+- [Мобильная версия и интерфейс](#мобильная-версия-и-интерфейс)
+- [Безопасность](#безопасность)
+- [Наблюдаемость](#наблюдаемость)
+- [Разработка](#разработка)
+- [Справочник скриптов](#справочник-скриптов)
+- [Тестирование](#тестирование)
 - [Docker](#docker)
-- [Production deployment](#production-deployment)
-- [Demo accounts](#demo-accounts)
-- [Troubleshooting](#troubleshooting)
-- [Documentation](#documentation)
+- [Развёртывание в продакшене](#развёртывание-в-продакшене)
+- [Демо-аккаунты](#демо-аккаунты)
+- [Решение проблем](#решение-проблем)
+- [Документация](#документация)
 
 ---
 
-## Quick start
+## Быстрый старт
 
-Requirements: **Node ≥ 20.11**, **pnpm ≥ 9**, **PostgreSQL 16**, **Redis 7**.
-(Or just Docker — see [Docker](#docker).)
+Требования: **Node ≥ 20.11**, **pnpm ≥ 9**, **PostgreSQL 16**, **Redis 7**.
+(Или просто Docker — см. [Docker](#docker).)
 
 ```bash
-# 1. Dependencies
+# 1. Зависимости
 pnpm install
 
-# 2. Configuration
+# 2. Конфигурация
 cp .env.example .env
-#    Generate real secrets:
+#    Сгенерируйте настоящие секреты:
 #      openssl rand -base64 48   → JWT_SECRET, JWT_REFRESH_SECRET,
 #                                  COOKIE_SECRET, VIDEO_SIGNING_KEY, ANALYTICS_SALT
 
-# 3. Postgres + Redis (skip if you run your own)
+# 3. Postgres + Redis (пропустите, если поднимаете свои)
 docker compose -f docker-compose.dev.yml up -d
 
-# 4. Schema and demo data
+# 4. Схема и демо-данные
 pnpm db:migrate
 pnpm db:seed
 
-# 5. Run everything with hot reload
+# 5. Запуск всего с горячей перезагрузкой
 pnpm dev
 ```
 
-Then open http://localhost:3000 (site), http://localhost:3001 (admin),
-http://localhost:4000/health (API).
+Дальше открывайте http://localhost:3000 (сайт), http://localhost:3001
+(админка), http://localhost:4000/health (API).
 
-`pnpm dev` runs all three apps in parallel. To run one:
+`pnpm dev` поднимает все три приложения параллельно. Запустить одно:
 
 ```bash
-pnpm dev:api     # Fastify on :4000
-pnpm dev:web     # Nuxt on :3000
-pnpm dev:admin   # Nuxt on :3001
+pnpm dev:api     # Fastify на :4000
+pnpm dev:web     # Nuxt на :3000
+pnpm dev:admin   # Nuxt на :3001
 ```
 
-**What the seed gives you:** 50 titles (44 films + 6 series with seasons and
-episodes), 10 genres, 4 renditions per asset, 10 users across all four roles, 5
-subscriptions in different states, 7 ad placements and roughly two weeks of
-telemetry so the admin dashboard has real charts on first load.
+**Что даёт сид:** 50 тайтлов (44 фильма и 6 сериалов с сезонами и эпизодами),
+10 жанров, 4 варианта качества на каждый ассет, 10 пользователей во всех
+четырёх ролях, 5 подписок в разных состояниях, 7 рекламных мест и примерно две
+недели телеметрии — чтобы на дашборде админки сразу были настоящие графики.
 
 ---
 
-## Feature tour
+## Обзор возможностей
 
-### Catalogue and discovery
+### Каталог и навигация
 
-- Home page with a hero title and curated rows (trending, newest, by genre).
-- Catalogue with filters (genre, year, language, age rating), four sort orders
-  (`popular`, `newest`, `rating`, `alphabetical`) and cursor-friendly paging.
-  Every filter is reflected in the URL, so any view is shareable and
-  server-rendered.
-- Full-text search with a debounced input, an autocomplete overlay in the
-  header, and a dedicated results page. Backed by PostgreSQL `pg_trgm`
-  trigram indexes rather than `LIKE` scans.
-- Title pages with synopsis, year, age rating, duration, language, genres, the
-  licence/attribution note, related titles and JSON-LD for search engines.
+- Главная страница с большим промо-тайтлом и подборками (популярное, новинки,
+  по жанрам).
+- Каталог с фильтрами (жанр, год, язык, возрастной рейтинг), четырьмя
+  сортировками (`popular`, `newest`, `rating`, `alphabetical`) и постраничной
+  навигацией. Каждый фильтр отражается в URL, поэтому любую выборку можно
+  переслать ссылкой, и она отрендерится на сервере.
+- Полнотекстовый поиск с debounce во вводе, оверлеем автодополнения в шапке и
+  отдельной страницей результатов. Под ним — триграммные индексы PostgreSQL
+  `pg_trgm`, а не построчный `LIKE`.
+- Страницы тайтлов с описанием, годом, возрастным рейтингом, длительностью,
+  языком, жанрами, примечанием о лицензии, похожими тайтлами и JSON-LD для
+  поисковых систем.
 
-### Playback
+### Воспроизведение
 
-- Adaptive HLS with a 360p/480p/720p/1080p ladder; 1080p is Premium-only and
-  the cap is enforced both server-side (the manifest omits it) and client-side
-  (`autoLevelCapping`).
-- HLS.js everywhere except Apple platforms, which get native HLS.
-- Resume-where-you-left-off from server-side watch history, throttled progress
-  reporting, and a completion threshold that marks a title watched.
-- Quality selector, volume, seek, fullscreen, keyboard shortcuts and a
-  locked-quality affordance that explains _why_ 1080p is unavailable.
-- Playback is authorised per request: the API issues a short-lived signed CDN
-  URL. Video bytes never pass through Node.
+- Адаптивный HLS с лестницей 360p/480p/720p/1080p; 1080p доступно только по
+  Premium, и ограничение применяется дважды — на сервере (в манифесте этого
+  варианта просто нет) и на клиенте (`autoLevelCapping`).
+- HLS.js везде, кроме платформ Apple, где используется нативный HLS.
+- Продолжение просмотра с того же места из серверной истории, отправка
+  прогресса с троттлингом и порог, после которого тайтл считается просмотренным.
+- Выбор качества, громкость, перемотка, полный экран, горячие клавиши и
+  понятная подсказка, _почему_ 1080p недоступно.
+- Воспроизведение авторизуется на каждый запрос: API выдаёт короткоживущий
+  подписанный URL на CDN. Байты видео через Node не проходят.
 
-### Accounts
+### Аккаунты
 
-- Register / sign in / sign out, plus sign-out-everywhere.
-- Email verification and password reset (links printed to the API log in
-  development).
-- Live password-policy feedback as you type.
-- Profile editing and password change.
-- Favourites and watch history, both server-persisted, with a "continue
-  watching" row.
-- Post-sign-in redirect back to wherever the visitor came from.
+- Регистрация, вход, выход и выход на всех устройствах.
+- Подтверждение email и сброс пароля (в разработке ссылки печатаются в лог API).
+- Живая подсказка о требованиях к паролю по мере ввода.
+- Редактирование профиля и смена пароля.
+- Избранное и история просмотров — обе хранятся на сервере, плюс полка
+  «продолжить просмотр».
+- После входа пользователь возвращается туда, откуда пришёл.
 
-### Monetisation
+### Монетизация
 
-- Free ad-supported tier and a Premium ad-free tier, with monthly or yearly
-  billing (yearly priced at roughly two months free).
-- Five ad placement types, an eleven-event IAB-style funnel, and frequency
-  capping that is enforced server-side.
-- Premium removes advertising entirely and unlocks 1080p.
+- Бесплатный тариф с рекламой и Premium без рекламы, с месячной или годовой
+  оплатой (год стоит примерно как 10 месяцев).
+- Пять типов рекламных мест, воронка из одиннадцати событий в духе IAB и
+  ограничение частоты показов, которое применяется на сервере.
+- Premium полностью убирает рекламу и открывает 1080p.
 
-### Operations
+### Эксплуатация
 
-- Admin panel: dashboard, catalogue CRUD, publish/archive, renditions, genres,
-  ad placements with per-placement frequency overrides, user and role
-  management, and an audit log.
-- First-party analytics with eleven event types, pseudonymised at rest.
-- Structured request logging with a correlation id on every line.
-
----
-
-## Technology stack
-
-| Layer                    | Choice            | Version    | Why                                                |
-| ------------------------ | ----------------- | ---------- | -------------------------------------------------- |
-| Frontend framework       | Nuxt / Vue        | 3.15 / 3.5 | SSR for SEO and first paint, file-based routing    |
-| State                    | Pinia             | 4.0        | Setup stores, typed, SSR-aware                     |
-| Styling                  | Tailwind CSS      | 3.4        | Shared preset in `packages/ui`                     |
-| Player                   | HLS.js            | 1.5        | ABR where the browser has no native HLS            |
-| Utilities                | VueUse            | 12.0       | Debounce, media queries, intersection observers    |
-| API framework            | Fastify           | 5.2        | Plugin encapsulation, schema-first, fast           |
-| ORM                      | Prisma            | 6.2        | Typed queries, migration history                   |
-| Database                 | PostgreSQL        | 16         | Trigram search, partial and covering indexes       |
-| Cache                    | Redis (ioredis)   | 7 / 5.4    | Response cache, rate limits, ad frequency counters |
-| Validation               | Zod               | 3.24       | One schema shared by the API and the forms         |
-| Passwords                | `@node-rs/argon2` | 2.0        | Argon2id, native speed                             |
-| Language                 | TypeScript        | 5.7        | `strict` everywhere                                |
-| Unit / integration tests | Vitest            | 2.1        | Integration tests hit real Postgres and Redis      |
-| Browser tests            | Playwright        | 1.49       | Desktop and mobile projects                        |
-| Edge                     | Nginx             | —          | Routing, caching, signed video URLs                |
+- Админ-панель: дашборд, CRUD каталога, публикация и архивирование, варианты
+  качества, жанры, рекламные места с переопределением частоты, управление
+  пользователями и ролями, журнал аудита.
+- Собственная аналитика с одиннадцатью типами событий, псевдонимизированная
+  при хранении.
+- Структурированное логирование запросов с идентификатором корреляции в каждой
+  строке.
 
 ---
 
-## Repository layout
+## Технологический стек
+
+| Слой                         | Выбор             | Версия     | Почему                                                 |
+| ---------------------------- | ----------------- | ---------- | ------------------------------------------------------ |
+| Фронтенд-фреймворк           | Nuxt / Vue        | 3.15 / 3.5 | SSR для SEO и первой отрисовки, файловая маршрутизация |
+| Состояние                    | Pinia             | 4.0        | Setup-сторы, типизация, работа с SSR                   |
+| Стили                        | Tailwind CSS      | 3.4        | Общий preset в `packages/ui`                           |
+| Плеер                        | HLS.js            | 1.5        | ABR там, где нет нативного HLS                         |
+| Утилиты                      | VueUse            | 12.0       | Debounce, media-запросы, intersection observer         |
+| Фреймворк API                | Fastify           | 5.2        | Инкапсуляция плагинов, схемы, скорость                 |
+| ORM                          | Prisma            | 6.2        | Типизированные запросы, история миграций               |
+| База данных                  | PostgreSQL        | 16         | Триграммный поиск, частичные и покрывающие индексы     |
+| Кэш                          | Redis (ioredis)   | 7 / 5.4    | Кэш ответов, рейт-лимиты, счётчики частоты рекламы     |
+| Валидация                    | Zod               | 3.24       | Одна схема на API и на формы                           |
+| Пароли                       | `@node-rs/argon2` | 2.0        | Argon2id на нативной скорости                          |
+| Язык                         | TypeScript        | 5.7        | `strict` везде                                         |
+| Юнит- и интеграционные тесты | Vitest            | 2.1        | Интеграционные ходят в настоящие Postgres и Redis      |
+| Браузерные тесты             | Playwright        | 1.49       | Проекты desktop и mobile                               |
+| Edge                         | Nginx             | —          | Маршрутизация, кэширование, подписанные URL видео      |
+
+---
+
+## Структура репозитория
 
 ```
 apps/
-  api/                 Fastify REST API
-    prisma/            schema, migrations, seed
+  api/                 REST API на Fastify
+    prisma/            схема, миграции, сид
     src/
-      modules/         route handlers, grouped by resource
-      services/        business logic (no framework types)
-      providers/       video, ads, payment, analytics, storage, mail
+      modules/         обработчики маршрутов, по ресурсам
+      services/        бизнес-логика (без типов фреймворка)
+      providers/       видео, реклама, платежи, аналитика, хранилище, почта
       plugins/         context, logging, security, identity, auth, errors
-      lib/             errors, crypto, password, cache, slug, duration
-    tests/             unit + integration (Vitest, real Postgres/Redis)
-  web/                 public Nuxt app (SSR)
-    components/        player, catalogue, consent, layout
-    composables/       api client, player engine, ads, analytics, session
+      lib/             ошибки, крипто, пароли, кэш, слаги, длительности
+    tests/             юнит + интеграционные (Vitest, настоящие Postgres/Redis)
+  web/                 публичное приложение Nuxt (SSR)
+    components/        плеер, каталог, согласия, каркас
+    composables/       клиент API, движок плеера, реклама, аналитика, сессия
     stores/            auth, consent
     server/routes/     sitemap.xml, robots.txt
-    tests/             unit + Playwright e2e
-  admin/               admin panel (SPA)
+    tests/             юнит + e2e на Playwright
+  admin/               админ-панель (SPA)
 
 packages/
-  types/               isomorphic enums + API DTO contracts
-  config/              validated server env, ad policy, plan catalogue
-  validation/          Zod schemas shared by API and forms
-  ui/                  Tailwind preset, base CSS, shared components
+  types/               изоморфные enum'ы и контракты DTO для API
+  config/              валидированное окружение, рекламная политика, тарифы
+  validation/          Zod-схемы, общие для API и форм
+  ui/                  preset Tailwind, базовый CSS, общие компоненты
 
 infra/
-  docker/              Dockerfiles + API entrypoint
-  nginx/               edge config (routing, caching, signed video URLs)
+  docker/              Dockerfile'ы и entrypoint для API
+  nginx/               конфигурация edge (маршруты, кэш, подписанные URL)
 
-docs/                  architecture, API, database, deployment, ads, video,
-                       security, privacy
-scripts/               operational helpers
+docs/                  архитектура, API, БД, развёртывание, реклама, видео,
+                       безопасность, приватность
+scripts/               эксплуатационные скрипты
 ```
 
-The dependency direction is strictly one-way: `apps → packages`. Services never
-import Fastify types, and providers never import services — which is what makes
-the external integrations swappable.
+Направление зависимостей строго односторонее: `apps → packages`. Сервисы
+никогда не импортируют типы Fastify, а провайдеры никогда не импортируют
+сервисы — именно поэтому внешние интеграции взаимозаменяемы.
 
-The shared packages are consumed **as source** through their `exports` maps, so
-there is no build step to run before `pnpm dev` and no stale `dist/` to debug.
-`@streambox/ui` is listed in Nuxt's `build.transpile` and aliased in Vite.
+Общие пакеты подключаются **как исходники** через свои `exports`, поэтому перед
+`pnpm dev` не нужно ничего собирать и негде взяться устаревшему `dist/`.
+`@streambox/ui` указан в `build.transpile` у Nuxt и в алиасах Vite.
 
 ---
 
-## Architecture
+## Архитектура
 
 ```
-Browser
+Браузер
   │
-  ├── Nuxt SSR (:3000) ── server-renders catalogue pages, edge-cacheable
+  ├── Nuxt SSR (:3000) ── рендерит каталог на сервере, кэшируется на edge
   │        │
   │        └── useApi() ─────────────┐
   │                                  │
   └── XHR / fetch ───────────────────┤
                                      ▼
-                          Fastify API (:4000)
+                            Fastify API (:4000)
                                      │
         ┌────────────────┬───────────┼───────────┬────────────────┐
         ▼                ▼           ▼           ▼                ▼
-   PostgreSQL         Redis      Providers   Analytics        Audit log
-   (Prisma)        (cache, rate  (video, ads, payment, mail, storage)
-                    limits, ad
-                    frequency)
+   PostgreSQL         Redis      Провайдеры   Аналитика       Журнал аудита
+    (Prisma)        (кэш, рейт-  (видео, реклама, платежи, почта, хранилище)
+                     лимиты,
+                     частота
+                     рекламы)
                                      │
                                      ▼
-                        signed URL ──► CDN / nginx ──► object storage
-                                       (video bytes never touch Node)
+                   подписанный URL ──► CDN / nginx ──► объектное хранилище
+                                       (байты видео не касаются Node)
 ```
 
-### Request lifecycle
+### Жизненный цикл запроса
 
-Every API request passes through the same ordered plugin chain:
+Каждый запрос к API проходит одну и ту же упорядоченную цепочку плагинов:
 
-1. **context** — assigns a `requestId`, starts the duration timer.
-2. **logging** — structured request/response lines.
-3. **security** — Helmet headers, CORS allow-list, cookie parsing, rate
-   limiting, CSRF double-submit check on state-changing verbs.
-4. **identity** — resolves a pseudonymous session id and the consent state from
-   the request header or cookie, for visitors who are not signed in.
-5. **auth** — verifies the JWT access token when present and decorates the
-   request with the user and role.
-6. **route handler** — validates input with Zod, delegates to a service.
-7. **errors** — maps thrown errors to a stable envelope and attaches an
-   `errorId` that also appears in the log line.
+1. **context** — присваивает `requestId`, запускает таймер длительности.
+2. **logging** — структурированные строки запроса и ответа.
+3. **security** — заголовки Helmet, белый список CORS, разбор cookie,
+   рейт-лимиты, проверка CSRF по схеме double-submit на изменяющих методах.
+4. **identity** — определяет псевдонимный идентификатор сессии и состояние
+   согласий из заголовка или cookie — для посетителей без входа.
+5. **auth** — проверяет JWT access-токен, если он есть, и добавляет в запрос
+   пользователя и роль.
+6. **обработчик маршрута** — валидирует вход через Zod, делегирует сервису.
+7. **errors** — превращает выброшенные ошибки в стабильный конверт и добавляет
+   `errorId`, который попадает и в строку лога.
 
-### Layering rules
+### Правила слоёв
 
-- **Modules** (routes) own HTTP: parsing, status codes, cookies. They contain
-  no business rules.
-- **Services** own business rules and are framework-free — they take plain
-  arguments and a Prisma client, which is what makes them unit-testable.
-- **Providers** own the outside world. Each is an interface plus one or more
-  implementations selected by an environment variable.
-- **`lib/`** is leaf-level: errors, crypto, cache wrapper, slugs, durations.
+- **Модули** (маршруты) отвечают за HTTP: разбор, коды статусов, cookie.
+  Бизнес-правил в них нет.
+- **Сервисы** отвечают за бизнес-правила и не знают о фреймворке — принимают
+  обычные аргументы и клиент Prisma, поэтому легко тестируются юнит-тестами.
+- **Провайдеры** отвечают за внешний мир. Каждый — это интерфейс и одна или
+  несколько реализаций, выбираемых переменной окружения.
+- **`lib/`** — самый нижний уровень: ошибки, крипто, обёртка кэша, слаги,
+  длительности.
 
 ---
 
-## Provider abstractions
+## Абстракции провайдеров
 
-Every external service sits behind an interface, so swapping vendors is a
-configuration change and a new file — never a rewrite. All are registered in
-`apps/api/src/providers/*/index.ts` and chosen by env var.
+Каждый внешний сервис спрятан за интерфейсом, поэтому смена поставщика — это
+изменение конфигурации плюс один новый файл, а не переписывание. Все
+регистрируются в `apps/api/src/providers/*/index.ts` и выбираются переменной
+окружения.
 
-| Interface           | Env var              | Implementations               | Responsibility                                         |
+| Интерфейс           | Переменная           | Реализации                    | За что отвечает                                        |
 | ------------------- | -------------------- | ----------------------------- | ------------------------------------------------------ |
-| `VideoProvider`     | `VIDEO_PROVIDER`     | `mock`, `cloud`               | Asset metadata, rendition ladder, signed playback URLs |
-| `AdProvider`        | `AD_PROVIDER`        | `mock`, `google`              | Creative selection and ad tags (per placement)         |
-| `PaymentProvider`   | `PAYMENT_PROVIDER`   | `mock`, `stripe`              | Checkout sessions, webhooks, cancellation              |
-| `AnalyticsProvider` | `ANALYTICS_PROVIDER` | `database`, `console`, `noop` | Event sink                                             |
-| `StorageProvider`   | `STORAGE_PROVIDER`   | `local`, `s3`                 | Artwork uploads (never video)                          |
-| `MailProvider`      | `MAIL_PROVIDER`      | `console`, `smtp`             | Verification and reset mail                            |
+| `VideoProvider`     | `VIDEO_PROVIDER`     | `mock`, `cloud`               | Метаданные ассетов, лестница качества, подписанные URL |
+| `AdProvider`        | `AD_PROVIDER`        | `mock`, `google`              | Подбор креатива и рекламные теги (для каждого места)   |
+| `PaymentProvider`   | `PAYMENT_PROVIDER`   | `mock`, `stripe`              | Сессии оплаты, вебхуки, отмена                         |
+| `AnalyticsProvider` | `ANALYTICS_PROVIDER` | `database`, `console`, `noop` | Приёмник событий                                       |
+| `StorageProvider`   | `STORAGE_PROVIDER`   | `local`, `s3`                 | Загрузка обложек (никогда — видео)                     |
+| `MailProvider`      | `MAIL_PROVIDER`      | `console`, `smtp`             | Письма подтверждения и сброса пароля                   |
 
-Policy lives in the **service**, never in the provider. `AdService` decides
-consent, premium exemption and frequency; a provider only translates a decision
-into a creative. That split is what lets `MockAdProvider` exercise the full
-funnel offline.
-
----
-
-## Environment variables
-
-Every variable lives in [`.env.example`](.env.example) with a comment. The API
-validates them at boot with Zod (`packages/config/src/env.ts`) and **refuses to
-start** on a missing or weak secret in production, rather than degrading
-silently.
-
-| Group        | Variables                                                                                                                                                                          | Notes                                                                    |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Database     | `DATABASE_URL`, `POSTGRES_*`                                                                                                                                                       | Prisma connection string                                                 |
-| Cache        | `REDIS_URL`, `CACHE_TTL_SECONDS`                                                                                                                                                   | Optional at runtime: a Redis outage degrades latency, not availability   |
-| API          | `API_HOST`, `API_PORT`, `PUBLIC_API_URL`, `LOG_LEVEL`, `CORS_ORIGINS`                                                                                                              | `CORS_ORIGINS` is a strict allow-list                                    |
-| Auth         | `JWT_SECRET`, `JWT_REFRESH_SECRET`, `JWT_ACCESS_TTL` (15m), `JWT_REFRESH_TTL` (30d), `COOKIE_SECRET`, `COOKIE_DOMAIN`, `COOKIE_SECURE`                                             | ≥ 32 chars in production                                                 |
-| Rate limits  | `RATE_LIMIT_MAX` (300), `RATE_LIMIT_WINDOW` (1 minute), `AUTH_RATE_LIMIT_MAX` (10)                                                                                                 | Redis-backed when available                                              |
-| Video        | `VIDEO_PROVIDER` (`mock`\|`cloud`), `VIDEO_API_KEY`, `VIDEO_API_BASE_URL`, `VIDEO_CDN_BASE_URL`, `VIDEO_SIGNING_KEY`, `VIDEO_URL_TTL_SECONDS` (3600)                               | See [docs/VIDEO.md](docs/VIDEO.md)                                       |
-| Advertising  | `AD_PROVIDER` (`mock`\|`google`), `AD_CLIENT_ID`, `AD_API_KEY`, `AD_TAG_BASE_URL`                                                                                                  | See [docs/ADVERTISING.md](docs/ADVERTISING.md)                           |
-| Ad frequency | `MAX_PREROLL_PER_SESSION`, `MAX_MIDROLL_PER_HOUR`, `AD_COOLDOWN_SECONDS`, `FREE_USER_ADS_ENABLED`, `PREMIUM_USER_ADS_ENABLED`, `MIDROLL_MIN_DURATION_SECONDS`                      | Per-placement overrides in the admin panel                               |
-| Analytics    | `ANALYTICS_ENABLED`, `ANALYTICS_PROVIDER`, `ANALYTICS_SALT`                                                                                                                        | The salt pseudonymises IPs and session ids                               |
-| Consent      | `CONSENT_REQUIRED`, `CONSENT_VERSION`                                                                                                                                              | Bumping the version re-asks every visitor                                |
-| Payments     | `PAYMENT_PROVIDER` (`mock`\|`stripe`), `PAYMENT_API_KEY`, `PAYMENT_WEBHOOK_SECRET`, `PAYMENT_PRICE_ID_MONTH`, `PAYMENT_PRICE_ID_YEAR`, `PAYMENT_SUCCESS_URL`, `PAYMENT_CANCEL_URL` |                                                                          |
-| Storage      | `STORAGE_PROVIDER` (`local`\|`s3`), `STORAGE_LOCAL_DIR`, `STORAGE_PUBLIC_URL`, `S3_*`                                                                                              | Artwork only; video never passes through the API                         |
-| Mail         | `MAIL_PROVIDER` (`console`\|`smtp`), `MAIL_FROM`, `SMTP_*`                                                                                                                         | `console` prints reset links to the API log                              |
-| Seed         | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_USER_PASSWORD`                                                                                                                    | Demo credentials                                                         |
-| Frontend     | `NUXT_PUBLIC_*`, `WEB_URL`, `WEB_PORT`, `ADMIN_PORT`                                                                                                                               | `NUXT_PUBLIC_*` is compiled into the browser bundle — public values only |
-
-**Secrets never reach the browser.** Provider API keys, signing keys and the
-analytics salt are server-only. The only values exposed to the client are the
-`NUXT_PUBLIC_*` set, and the ad client id — which is public by design.
-
-`.env` is git-ignored. Never commit it.
+Политика живёт в **сервисе**, а не в провайдере. `AdService` решает вопросы
+согласия, освобождения для Premium и частоты показов; провайдер лишь
+превращает решение в креатив. Именно это разделение позволяет
+`MockAdProvider` прогонять всю воронку без сети.
 
 ---
 
-## Database
+## Переменные окружения
+
+Все переменные перечислены в [`.env.example`](.env.example) с комментариями.
+API валидирует их при старте через Zod (`packages/config/src/env.ts`) и
+**отказывается запускаться** при отсутствующем или слабом секрете в продакшене
+— вместо того чтобы молча деградировать.
+
+| Группа          | Переменные                                                                                                                                                                         | Примечания                                                                   |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| База данных     | `DATABASE_URL`, `POSTGRES_*`                                                                                                                                                       | Строка подключения Prisma                                                    |
+| Кэш             | `REDIS_URL`, `CACHE_TTL_SECONDS`                                                                                                                                                   | Не обязателен в рантайме: отказ Redis бьёт по задержкам, а не по доступности |
+| API             | `API_HOST`, `API_PORT`, `PUBLIC_API_URL`, `LOG_LEVEL`, `CORS_ORIGINS`                                                                                                              | `CORS_ORIGINS` — строгий белый список                                        |
+| Аутентификация  | `JWT_SECRET`, `JWT_REFRESH_SECRET`, `JWT_ACCESS_TTL` (15m), `JWT_REFRESH_TTL` (30d), `COOKIE_SECRET`, `COOKIE_DOMAIN`, `COOKIE_SECURE`                                             | В продакшене ≥ 32 символов                                                   |
+| Рейт-лимиты     | `RATE_LIMIT_MAX` (300), `RATE_LIMIT_WINDOW` (1 minute), `AUTH_RATE_LIMIT_MAX` (10)                                                                                                 | Через Redis, когда он доступен                                               |
+| Видео           | `VIDEO_PROVIDER` (`mock`\|`cloud`), `VIDEO_API_KEY`, `VIDEO_API_BASE_URL`, `VIDEO_CDN_BASE_URL`, `VIDEO_SIGNING_KEY`, `VIDEO_URL_TTL_SECONDS` (3600)                               | См. [docs/VIDEO.md](docs/VIDEO.md)                                           |
+| Реклама         | `AD_PROVIDER` (`mock`\|`google`), `AD_CLIENT_ID`, `AD_API_KEY`, `AD_TAG_BASE_URL`                                                                                                  | См. [docs/ADVERTISING.md](docs/ADVERTISING.md)                               |
+| Частота рекламы | `MAX_PREROLL_PER_SESSION`, `MAX_MIDROLL_PER_HOUR`, `AD_COOLDOWN_SECONDS`, `FREE_USER_ADS_ENABLED`, `PREMIUM_USER_ADS_ENABLED`, `MIDROLL_MIN_DURATION_SECONDS`                      | Переопределение для каждого места — в админке                                |
+| Аналитика       | `ANALYTICS_ENABLED`, `ANALYTICS_PROVIDER`, `ANALYTICS_SALT`                                                                                                                        | Соль псевдонимизирует IP и идентификаторы сессий                             |
+| Согласия        | `CONSENT_REQUIRED`, `CONSENT_VERSION`                                                                                                                                              | Повышение версии заново спрашивает всех посетителей                          |
+| Платежи         | `PAYMENT_PROVIDER` (`mock`\|`stripe`), `PAYMENT_API_KEY`, `PAYMENT_WEBHOOK_SECRET`, `PAYMENT_PRICE_ID_MONTH`, `PAYMENT_PRICE_ID_YEAR`, `PAYMENT_SUCCESS_URL`, `PAYMENT_CANCEL_URL` |                                                                              |
+| Хранилище       | `STORAGE_PROVIDER` (`local`\|`s3`), `STORAGE_LOCAL_DIR`, `STORAGE_PUBLIC_URL`, `S3_*`                                                                                              | Только обложки; видео через API не идёт                                      |
+| Почта           | `MAIL_PROVIDER` (`console`\|`smtp`), `MAIL_FROM`, `SMTP_*`                                                                                                                         | `console` печатает ссылки сброса в лог API                                   |
+| Сид             | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_USER_PASSWORD`                                                                                                                    | Демо-доступы                                                                 |
+| Фронтенд        | `NUXT_PUBLIC_*`, `WEB_URL`, `WEB_PORT`, `ADMIN_PORT`                                                                                                                               | `NUXT_PUBLIC_*` попадает в браузерный бандл — только публичные значения      |
+
+**Секреты не попадают в браузер.** Ключи API провайдеров, ключи подписи и соль
+аналитики существуют только на сервере. Клиенту доступен лишь набор
+`NUXT_PUBLIC_*` и идентификатор рекламного клиента — он публичен по своей
+природе.
+
+`.env` в `.gitignore`. Никогда не коммитьте его.
+
+---
+
+## База данных
 
 ```bash
-pnpm db:migrate          # create/apply a migration (development)
-pnpm db:migrate:deploy   # apply pending migrations (production/CI)
-pnpm db:seed             # demo catalogue, users, ads, telemetry
+pnpm db:migrate          # создать/применить миграцию (разработка)
+pnpm db:migrate:deploy   # применить накопленные миграции (продакшен/CI)
+pnpm db:seed             # демо-каталог, пользователи, реклама, телеметрия
 pnpm db:studio           # Prisma Studio
-pnpm db:reset            # drop, re-migrate, re-seed
-pnpm db:generate         # regenerate the Prisma client
-pnpm db:push             # push schema without a migration (prototyping only)
+pnpm db:reset            # снести, заново миграции, заново сид
+pnpm db:generate         # перегенерировать клиент Prisma
+pnpm db:push             # применить схему без миграции (только для прототипов)
 ```
 
-The seed is idempotent — re-running it tops up rather than duplicating — and it
-finishes by invalidating the Redis cache, so a re-seed is immediately visible
-instead of being masked by a stale cached response. It uses a seeded PRNG, so
-the demo telemetry is identical on every machine.
+Сид идемпотентен — повторный запуск дополняет, а не дублирует — и в конце
+сбрасывает кэш Redis, поэтому результат повторного сида виден сразу, а не
+маскируется устаревшим кэшированным ответом. Внутри используется ГПСЧ с
+фиксированным seed, поэтому демо-телеметрия одинакова на любой машине.
 
-Schema and index rationale: [docs/DATABASE.md](docs/DATABASE.md).
+Схема и обоснование индексов: [docs/DATABASE.md](docs/DATABASE.md).
 
 ---
 
-## Data model
+## Модель данных
 
-18 models and 9 enums. Full field-by-field reference in
+18 моделей и 9 enum'ов. Полный разбор по полям — в
 [docs/DATABASE.md](docs/DATABASE.md).
 
-| Group        | Models                                                                 |
-| ------------ | ---------------------------------------------------------------------- |
-| Identity     | `User`, `RefreshToken`, `PasswordResetToken`, `EmailVerificationToken` |
-| Catalogue    | `Movie`, `Genre`, `MovieGenre`, `Season`, `Episode`, `Video`           |
-| Viewer state | `WatchHistory`, `Favorite`                                             |
-| Monetisation | `Subscription`, `AdPlacement`, `AdEvent`                               |
-| Compliance   | `ConsentRecord`, `AuditLog`, `AnalyticsEvent`                          |
+| Группа                   | Модели                                                                 |
+| ------------------------ | ---------------------------------------------------------------------- |
+| Идентификация            | `User`, `RefreshToken`, `PasswordResetToken`, `EmailVerificationToken` |
+| Каталог                  | `Movie`, `Genre`, `MovieGenre`, `Season`, `Episode`, `Video`           |
+| Состояние зрителя        | `WatchHistory`, `Favorite`                                             |
+| Монетизация              | `Subscription`, `AdPlacement`, `AdEvent`                               |
+| Соответствие требованиям | `ConsentRecord`, `AuditLog`, `AnalyticsEvent`                          |
 
-| Enum                 | Values                                               |
+| Enum                 | Значения                                             |
 | -------------------- | ---------------------------------------------------- |
 | `Role`               | `USER`, `MODERATOR`, `ADMIN`, `SUPER_ADMIN`          |
 | `MovieStatus`        | `DRAFT`, `PUBLISHED`, `ARCHIVED`                     |
@@ -383,96 +394,96 @@ Schema and index rationale: [docs/DATABASE.md](docs/DATABASE.md).
 | `SubscriptionPlan`   | `FREE`, `PREMIUM`                                    |
 | `SubscriptionStatus` | `ACTIVE`, `PENDING`, `CANCELED`, `EXPIRED`           |
 | `AdType`             | `BANNER`, `PREROLL`, `MIDROLL`, `POSTROLL`, `NATIVE` |
-| `AdEventType`        | 11 funnel events — see [Advertising](#advertising)   |
+| `AdEventType`        | 11 событий воронки — см. [Реклама](#реклама)         |
 
-**Indexing notes.** `Movie` carries composite indexes such as
-`(status, popularity DESC)` so the catalogue's default ordering is an index
-scan. Search uses `pg_trgm` GIN indexes on title and original title. The
-migration creates the extension `WITH SCHEMA public` and references
-`public.gin_trgm_ops`, so it applies cleanly inside the test schema too.
-`WatchHistory` is unique on `(userId, movieId)`, which makes progress reporting
-a single upsert.
+**Про индексы.** У `Movie` есть составные индексы вида
+`(status, popularity DESC)`, поэтому сортировка каталога по умолчанию — это
+проход по индексу. Поиск использует GIN-индексы `pg_trgm` по названию и
+оригинальному названию. Миграция создаёт расширение с `WITH SCHEMA public` и
+ссылается на `public.gin_trgm_ops`, поэтому она чисто применяется и в тестовой
+схеме. `WatchHistory` уникален по `(userId, movieId)`, за счёт чего отправка
+прогресса — это один `upsert`.
 
 ---
 
-## API reference
+## Справочник API
 
-Base URL `http://localhost:4000`. All responses are JSON. Full payloads, query
-parameters and error codes: [docs/API.md](docs/API.md).
+Базовый URL — `http://localhost:4000`. Все ответы в JSON. Полные полезные
+нагрузки, параметры запроса и коды ошибок: [docs/API.md](docs/API.md).
 
-### Public
+### Публичные
 
-| Method | Path                                                         | Purpose                                                                |
-| ------ | ------------------------------------------------------------ | ---------------------------------------------------------------------- |
-| `GET`  | `/health`, `/health/ready`                                   | Liveness and readiness (reports Postgres and Redis; gates on Postgres) |
-| `GET`  | `/home`                                                      | Hero title and curated rows                                            |
-| `GET`  | `/movies`                                                    | Catalogue with filters, sort and paging                                |
-| `GET`  | `/movies/:idOrSlug`                                          | Title detail (accepts either an id or a slug)                          |
-| `GET`  | `/movies/:idOrSlug/related`                                  | Related titles                                                         |
-| `GET`  | `/genres`                                                    | Genre list with counts                                                 |
-| `GET`  | `/search`                                                    | Full-text search                                                       |
-| `GET`  | `/search/autocomplete`                                       | Header autocomplete                                                    |
-| `GET`  | `/recommendations`                                           | Personalised or popular fallback                                       |
-| `GET`  | `/subscription/plans`                                        | Plan catalogue                                                         |
-| `GET`  | `/subscription`                                              | Current subscription (authenticated)                                   |
-| `GET`  | `/placeholder/poster.svg`, `/backdrop.svg`, `/subtitles.vtt` | Generated demo assets                                                  |
-| `GET`  | `/consent`                                                   | Current consent record                                                 |
-| `POST` | `/consent`                                                   | Record a consent decision                                              |
-| `GET`  | `/ads/:placement`                                            | Request an ad slot for a placement                                     |
-| `GET`  | `/ads/placements/list`                                       | Enabled placements (powers `/advertising`)                             |
-| `POST` | `/ads/events`                                                | Report funnel events                                                   |
-| `POST` | `/analytics/events`                                          | Report analytics events                                                |
+| Метод  | Путь                                                         | Назначение                                                                           |
+| ------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| `GET`  | `/health`, `/health/ready`                                   | Живость и готовность (проверяет Postgres и Redis, готовность определяет по Postgres) |
+| `GET`  | `/home`                                                      | Промо-тайтл и подборки                                                               |
+| `GET`  | `/movies`                                                    | Каталог с фильтрами, сортировкой и страницами                                        |
+| `GET`  | `/movies/:idOrSlug`                                          | Детали тайтла (принимает и id, и слаг)                                               |
+| `GET`  | `/movies/:idOrSlug/related`                                  | Похожие тайтлы                                                                       |
+| `GET`  | `/genres`                                                    | Список жанров со счётчиками                                                          |
+| `GET`  | `/search`                                                    | Полнотекстовый поиск                                                                 |
+| `GET`  | `/search/autocomplete`                                       | Автодополнение в шапке                                                               |
+| `GET`  | `/recommendations`                                           | Персональные рекомендации или популярное                                             |
+| `GET`  | `/subscription/plans`                                        | Каталог тарифов                                                                      |
+| `GET`  | `/placeholder/poster.svg`, `/backdrop.svg`, `/subtitles.vtt` | Генерируемые демо-ассеты                                                             |
+| `GET`  | `/consent`                                                   | Текущая запись о согласии                                                            |
+| `POST` | `/consent`                                                   | Зафиксировать решение о согласии                                                     |
+| `GET`  | `/ads/:placement`                                            | Запросить рекламный слот для места                                                   |
+| `GET`  | `/ads/placements/list`                                       | Включённые места (питает страницу `/advertising`)                                    |
+| `POST` | `/ads/events`                                                | Отправить события воронки                                                            |
+| `POST` | `/analytics/events`                                          | Отправить события аналитики                                                          |
 
-### Authentication
+### Аутентификация
 
-| Method  | Path                        | Purpose                      |
-| ------- | --------------------------- | ---------------------------- |
-| `POST`  | `/auth/register`            | Create an account            |
-| `POST`  | `/auth/login`               | Sign in                      |
-| `POST`  | `/auth/refresh`             | Rotate the refresh token     |
-| `POST`  | `/auth/logout`              | Revoke this session          |
-| `POST`  | `/auth/logout-all`          | Revoke every session         |
-| `GET`   | `/auth/me`                  | Current user                 |
-| `PATCH` | `/auth/me`                  | Update the profile           |
-| `POST`  | `/auth/change-password`     | Change password              |
-| `POST`  | `/auth/forgot-password`     | Request a reset link         |
-| `POST`  | `/auth/reset-password`      | Complete a reset             |
-| `POST`  | `/auth/verify-email`        | Verify an address            |
-| `POST`  | `/auth/resend-verification` | Resend the verification mail |
+| Метод   | Путь                        | Назначение                         |
+| ------- | --------------------------- | ---------------------------------- |
+| `POST`  | `/auth/register`            | Создать аккаунт                    |
+| `POST`  | `/auth/login`               | Войти                              |
+| `POST`  | `/auth/refresh`             | Ротация refresh-токена             |
+| `POST`  | `/auth/logout`              | Завершить текущую сессию           |
+| `POST`  | `/auth/logout-all`          | Завершить все сессии               |
+| `GET`   | `/auth/me`                  | Текущий пользователь               |
+| `PATCH` | `/auth/me`                  | Обновить профиль                   |
+| `POST`  | `/auth/change-password`     | Сменить пароль                     |
+| `POST`  | `/auth/forgot-password`     | Запросить ссылку сброса            |
+| `POST`  | `/auth/reset-password`      | Завершить сброс                    |
+| `POST`  | `/auth/verify-email`        | Подтвердить адрес                  |
+| `POST`  | `/auth/resend-verification` | Переотправить письмо подтверждения |
 
-### Authenticated viewer
+### Для авторизованного зрителя
 
-| Method          | Path                            | Purpose                                            |
-| --------------- | ------------------------------- | -------------------------------------------------- |
-| `GET`           | `/watch/:movieId`               | Playback ticket: signed URL, renditions, ad breaks |
-| `POST`          | `/watch/:movieId/progress`      | Report progress                                    |
-| `GET`           | `/favorites`, `/favorites/ids`  | Favourites                                         |
-| `POST`/`DELETE` | `/favorites/:movieId`           | Add or remove a favourite                          |
-| `GET`           | `/history`, `/history/continue` | Watch history, continue watching                   |
-| `DELETE`        | `/history`                      | Clear all history                                  |
-| `DELETE`        | `/history/:movieId`             | Remove one title from history                      |
-| `POST`          | `/subscription/checkout`        | Start checkout                                     |
-| `POST`          | `/subscription/activate`        | Activate (mock provider)                           |
-| `POST`          | `/subscription/cancel`          | Cancel at period end                               |
-| `POST`          | `/subscription/webhook`         | Provider webhook                                   |
+| Метод           | Путь                            | Назначение                                                                 |
+| --------------- | ------------------------------- | -------------------------------------------------------------------------- |
+| `GET`           | `/watch/:movieId`               | Тикет воспроизведения: подписанный URL, варианты качества, рекламные паузы |
+| `POST`          | `/watch/:movieId/progress`      | Отправить прогресс                                                         |
+| `GET`           | `/favorites`, `/favorites/ids`  | Избранное                                                                  |
+| `POST`/`DELETE` | `/favorites/:movieId`           | Добавить или убрать из избранного                                          |
+| `GET`           | `/history`, `/history/continue` | История, «продолжить просмотр»                                             |
+| `DELETE`        | `/history`                      | Очистить всю историю                                                       |
+| `DELETE`        | `/history/:movieId`             | Убрать один тайтл из истории                                               |
+| `GET`           | `/subscription`                 | Текущая подписка                                                           |
+| `POST`          | `/subscription/checkout`        | Начать оплату                                                              |
+| `POST`          | `/subscription/activate`        | Активировать (mock-провайдер)                                              |
+| `POST`          | `/subscription/cancel`          | Отменить в конце периода                                                   |
+| `POST`          | `/subscription/webhook`         | Вебхук провайдера                                                          |
 
-### Admin (`/admin`, role-gated)
+### Админские (`/admin`, с проверкой роли)
 
-| Method                        | Path                 | Purpose                              |
-| ----------------------------- | -------------------- | ------------------------------------ |
-| `GET`                         | `/admin/dashboard`   | KPIs and charts                      |
-| `GET`                         | `/admin/ad-stats`    | Ad funnel breakdown                  |
-| `GET`                         | `/admin/audit`       | Audit log                            |
-| `GET`/`POST`/`PATCH`/`DELETE` | `/admin/movies…`     | Catalogue CRUD, publish, renditions  |
-| `GET`/`POST`/`PATCH`/`DELETE` | `/admin/genres…`     | Genre CRUD                           |
-| `GET`/`POST`/`PATCH`          | `/admin/placements…` | Ad placements and overrides          |
-| `GET`/`PATCH`                 | `/admin/users…`      | Users and roles (`SUPER_ADMIN` only) |
-| `POST`                        | `/admin/uploads`     | Artwork upload                       |
+| Метод                         | Путь                 | Назначение                                   |
+| ----------------------------- | -------------------- | -------------------------------------------- |
+| `GET`                         | `/admin/dashboard`   | Метрики и графики                            |
+| `GET`                         | `/admin/ad-stats`    | Разбивка рекламной воронки                   |
+| `GET`                         | `/admin/audit`       | Журнал аудита                                |
+| `GET`/`POST`/`PATCH`/`DELETE` | `/admin/movies…`     | CRUD каталога, публикация, варианты качества |
+| `GET`/`POST`/`PATCH`/`DELETE` | `/admin/genres…`     | CRUD жанров                                  |
+| `GET`/`POST`/`PATCH`          | `/admin/placements…` | Рекламные места и переопределения            |
+| `GET`/`PATCH`                 | `/admin/users…`      | Пользователи и роли (только `SUPER_ADMIN`)   |
+| `POST`                        | `/admin/uploads`     | Загрузка обложек                             |
 
-### Error envelope
+### Конверт ошибки
 
-Every failure looks the same, which is what makes the client's error handling
-one code path instead of many:
+Любая ошибка выглядит одинаково — именно поэтому обработка ошибок на клиенте
+это одна ветка кода, а не много:
 
 ```json
 {
@@ -484,401 +495,411 @@ one code path instead of many:
 }
 ```
 
-`errorId` also appears in the corresponding log line, so a user-reported id
-locates the exact request.
+`errorId` попадает и в соответствующую строку лога, поэтому по идентификатору
+из жалобы пользователя находится конкретный запрос.
 
 ---
 
-## Pages and routes
+## Страницы и маршруты
 
-### Web app (`:3000`)
+### Веб-приложение (`:3000`)
 
-| Route                                                  | Purpose                         |
-| ------------------------------------------------------ | ------------------------------- |
-| `/`                                                    | Home: hero and curated rows     |
-| `/movies`                                              | Catalogue with filters and sort |
-| `/movie/[slug]`                                        | Title detail, JSON-LD, related  |
-| `/watch/[id]`                                          | Player (excluded from indexing) |
-| `/search`                                              | Search results                  |
-| `/favorites`, `/history`                               | Viewer library                  |
-| `/account`                                             | Profile, password, subscription |
-| `/login`, `/register`                                  | Auth                            |
-| `/forgot-password`, `/reset-password`, `/verify-email` | Account recovery                |
-| `/premium`, `/premium/checkout`, `/premium/success`    | Subscription flow               |
-| `/privacy`, `/terms`, `/cookie-policy`, `/advertising` | Legal and disclosure            |
-| `/sitemap.xml`, `/robots.txt`                          | Crawler surfaces                |
+| Маршрут                                                | Назначение                                  |
+| ------------------------------------------------------ | ------------------------------------------- |
+| `/`                                                    | Главная: промо и подборки                   |
+| `/movies`                                              | Каталог с фильтрами и сортировкой           |
+| `/movie/[slug]`                                        | Детали тайтла, JSON-LD, похожие             |
+| `/watch/[id]`                                          | Плеер (исключён из индексации)              |
+| `/search`                                              | Результаты поиска                           |
+| `/favorites`, `/history`                               | Библиотека зрителя                          |
+| `/account`                                             | Профиль, пароль, подписка                   |
+| `/login`, `/register`                                  | Вход и регистрация                          |
+| `/forgot-password`, `/reset-password`, `/verify-email` | Восстановление доступа                      |
+| `/premium`, `/premium/checkout`, `/premium/success`    | Оформление подписки                         |
+| `/privacy`, `/terms`, `/cookie-policy`, `/advertising` | Юридические страницы и раскрытие информации |
+| `/sitemap.xml`, `/robots.txt`                          | Поверхности для поисковых роботов           |
 
-`/advertising` is a live disclosure page: it documents every placement, the
-frequency numbers pulled from the API at request time, and what advertisers do
-and do not receive. It is generated, not hand-written, so it cannot drift from
-the running configuration.
+`/advertising` — это живая страница раскрытия информации: она описывает каждое
+рекламное место, показывает актуальные значения частоты, полученные из API в
+момент запроса, и объясняет, что рекламодатели получают, а что нет. Она
+генерируется, а не написана вручную, поэтому не может разойтись с рабочей
+конфигурацией.
 
-### Admin panel (`:3001`)
+### Админ-панель (`:3001`)
 
-| Route                     | Purpose                             |
-| ------------------------- | ----------------------------------- |
-| `/`                       | Dashboard                           |
-| `/movies`, `/movies/[id]` | Catalogue management and the editor |
-| `/genres`                 | Genres                              |
-| `/advertising`            | Placements, overrides, funnel stats |
-| `/users`                  | Users and roles                     |
-| `/audit`                  | Audit log                           |
-| `/login`                  | Sign in                             |
-
----
-
-## Authentication and sessions
-
-| Concern          | Decision                                                                                                |
-| ---------------- | ------------------------------------------------------------------------------------------------------- |
-| Password hashing | Argon2id via `@node-rs/argon2`                                                                          |
-| Access token     | JWT, 15 minutes, held **in memory only** — never in `localStorage`                                      |
-| Refresh token    | Opaque random string in an `httpOnly` `SameSite=Lax` cookie                                             |
-| Refresh storage  | Only a SHA-256 **hash** is stored, so a database leak yields no usable tokens                           |
-| Rotation         | Every refresh issues a new token and revokes the old one                                                |
-| Theft detection  | Tokens carry a `family`; reusing a revoked token revokes the whole family                               |
-| CSRF             | Double-submit: a readable `sb_csrf` cookie must match the `X-CSRF-Token` header on state-changing verbs |
-| Enumeration      | Registration, login and password reset return the same shape whether or not the account exists          |
-| Brute force      | `AUTH_RATE_LIMIT_MAX` (default 10/min) on auth routes specifically                                      |
-
-Access tokens live in memory, so a reload has no token — the app silently
-refreshes from the cookie during bootstrap. That bootstrap is deliberately
-non-blocking and runs on `app:mounted`, because awaiting it during SSR
-hydration produced a hydration mismatch.
+| Маршрут                   | Назначение                                 |
+| ------------------------- | ------------------------------------------ |
+| `/`                       | Дашборд                                    |
+| `/movies`, `/movies/[id]` | Управление каталогом и редактор            |
+| `/genres`                 | Жанры                                      |
+| `/advertising`            | Места, переопределения, статистика воронки |
+| `/users`                  | Пользователи и роли                        |
+| `/audit`                  | Журнал аудита                              |
+| `/login`                  | Вход                                       |
 
 ---
 
-## Roles and permissions
+## Аутентификация и сессии
 
-| Role          | Can                                                               |
-| ------------- | ----------------------------------------------------------------- |
-| `USER`        | Browse, watch, favourite, keep history, subscribe                 |
-| `MODERATOR`   | Everything above, plus edit catalogue metadata                    |
-| `ADMIN`       | Plus publish/archive, manage genres, renditions and ad placements |
-| `SUPER_ADMIN` | Plus manage users and change roles                                |
+| Вопрос                          | Решение                                                                                                    |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Хеширование пароля              | Argon2id через `@node-rs/argon2`                                                                           |
+| Access-токен                    | JWT, 15 минут, хранится **только в памяти** — никогда в `localStorage`                                     |
+| Refresh-токен                   | Непрозрачная случайная строка в cookie `httpOnly`, `SameSite=Lax`                                          |
+| Хранение refresh                | В базе только **хеш** SHA-256, поэтому утечка БД не даёт рабочих токенов                                   |
+| Ротация                         | Каждое обновление выдаёт новый токен и отзывает предыдущий                                                 |
+| Обнаружение кражи               | У токенов есть `family`; повторное использование отозванного отзывает всю семью                            |
+| CSRF                            | Double-submit: читаемая cookie `sb_csrf` должна совпасть с заголовком `X-CSRF-Token` на изменяющих методах |
+| Перебор существования аккаунтов | Регистрация, вход и сброс пароля отвечают одинаково независимо от того, существует ли аккаунт              |
+| Подбор пароля                   | `AUTH_RATE_LIMIT_MAX` (по умолчанию 10/мин) отдельно на маршрутах аутентификации                           |
 
-Role checks are enforced in the API, in a Fastify scope that wraps the routes it
-protects — not in the UI. The admin panel hides what you cannot do as a
-convenience; the API refuses it as the actual control. Every privileged mutation
-writes an `AuditLog` row with the actor, action, target and a diff.
+Access-токены живут в памяти, поэтому после перезагрузки страницы токена нет —
+приложение молча обновляет его по cookie во время инициализации. Эта
+инициализация намеренно не блокирующая и выполняется на `app:mounted`, потому
+что ожидание её во время гидратации SSR приводило к расхождению разметки.
 
 ---
 
-## Video and playback
+## Роли и права
 
-Full detail in [docs/VIDEO.md](docs/VIDEO.md).
+| Роль          | Может                                                                      |
+| ------------- | -------------------------------------------------------------------------- |
+| `USER`        | Смотреть каталог и видео, избранное, история, оформить подписку            |
+| `MODERATOR`   | Всё выше плюс редактировать метаданные каталога                            |
+| `ADMIN`       | Плюс публикация и архивирование, жанры, варианты качества, рекламные места |
+| `SUPER_ADMIN` | Плюс управление пользователями и смена ролей                               |
 
-### The rule
+Проверка роли выполняется в API, в отдельной области Fastify, которая
+оборачивает защищаемые маршруты, — а не в интерфейсе. Админка скрывает
+недоступные действия для удобства; отказывает в них именно API. Каждое
+привилегированное изменение пишет строку в `AuditLog` с автором, действием,
+объектом и разницей.
 
-**Video bytes never pass through Node.** The API is an authorisation service for
-playback, not a proxy.
+---
+
+## Видео и воспроизведение
+
+Подробно — в [docs/VIDEO.md](docs/VIDEO.md).
+
+### Правило
+
+**Байты видео никогда не проходят через Node.** API — это сервис авторизации
+воспроизведения, а не прокси.
 
 ```
-Client ──► API /watch/:id ──► signed, expiring URL ──► CDN ──► object storage
+Клиент ──► API /watch/:movieId ──► подписанный URL с истечением ──► CDN ──► хранилище
 ```
 
-### The ticket
+### Тикет
 
-`GET /watch/:movieId` returns a playback ticket containing the signed manifest URL,
-the renditions the viewer's plan allows, subtitle tracks, the resume position
-and the planned ad breaks. It expires (`VIDEO_URL_TTL_SECONDS`, default one
-hour), and the player re-requests it when it does.
+`GET /watch/:movieId` возвращает тикет воспроизведения: подписанный URL
+манифеста, варианты качества, разрешённые тарифом зрителя, дорожки субтитров,
+позицию продолжения и запланированные рекламные паузы. Тикет истекает
+(`VIDEO_URL_TTL_SECONDS`, по умолчанию час), и плеер запрашивает новый.
 
-### Signed URLs
+### Подписанные URL
 
-Signatures are compatible with nginx's `secure_link` module, so the edge can
-validate them with no application call:
+Подписи совместимы с модулем nginx `secure_link`, поэтому edge проверяет их без
+обращения к приложению:
 
 ```
 ?expires=<unix>&md5=<base64url(md5(expires + uri + cid + secret))>
 ```
 
-The secret is last in the digest input, and the **full** URI path is signed
-(including the `/vod` prefix) — both details matter, and both are covered by
-unit tests. Template `VIDEO_SIGNING_KEY` into the nginx config at deploy time;
-`infra/nginx/nginx.conf` carries a `__VIDEO_SIGNING_KEY__` placeholder.
+Секрет идёт **последним** во входных данных хеша, и подписывается **полный**
+путь URI (включая префикс `/vod`) — обе детали важны, и обе покрыты
+юнит-тестами. `VIDEO_SIGNING_KEY` подставляется в конфигурацию nginx на этапе
+развёртывания; в `infra/nginx/nginx.conf` для этого есть подстановка
+`__VIDEO_SIGNING_KEY__`.
 
-### Rendition ladder
+### Лестница качества
 
-| Quality          | Plan    |
-| ---------------- | ------- |
-| 360p, 480p, 720p | Free    |
-| 1080p            | Premium |
+| Качество         | Тариф      |
+| ---------------- | ---------- |
+| 360p, 480p, 720p | Бесплатный |
+| 1080p            | Premium    |
 
-Enforced twice: the ticket omits renditions the plan does not allow, and the
-player sets `autoLevelCapping` so ABR cannot climb past the cap even if a
-manifest were permissive.
+Ограничение применяется дважды: тикет не содержит вариантов, недоступных
+тарифу, а плеер выставляет `autoLevelCapping`, чтобы ABR не поднялся выше
+предела, даже если манифест окажется более щедрым.
 
-### Player behaviour
+### Поведение плеера
 
-- HLS.js on most browsers; native HLS on Apple platforms.
-- Manifest retries are **bounded** (`MAX_MANIFEST_RETRIES = 2`). An early
-  version re-requested tickets in an endless loop on a persistent error.
-- Only 401/403/410 count as an expired ticket; other failures are transient and
-  retried rather than treated as an authorisation problem.
+- HLS.js в большинстве браузеров; нативный HLS на платформах Apple.
+- Повторные запросы манифеста **ограничены** (`MAX_MANIFEST_RETRIES = 2`).
+  Ранняя версия запрашивала тикеты в бесконечном цикле при устойчивой ошибке.
+- Истёкшим тикетом считаются только 401/403/410; остальные сбои считаются
+  временными и повторяются, а не трактуются как проблема авторизации.
 
 ---
 
-## Advertising
+## Реклама
 
-Full detail in [docs/ADVERTISING.md](docs/ADVERTISING.md).
+Подробно — в [docs/ADVERTISING.md](docs/ADVERTISING.md).
 
-### Placement types
+### Типы рекламных мест
 
-| Type       | Where                        | Presentation                                              |
-| ---------- | ---------------------------- | --------------------------------------------------------- |
-| `BANNER`   | Home, catalogue, title pages | Labelled, reserved space so nothing shifts                |
-| `PREROLL`  | Before content               | Skippable after 5s by default                             |
-| `MIDROLL`  | Mid-title                    | Only on titles ≥ 45 min, spaced, never in the final 2 min |
-| `POSTROLL` | After content                | Skippable                                                 |
-| `NATIVE`   | Catalogue grid               | Clearly labelled "Sponsored"                              |
+| Тип        | Где                                | Как показывается                                                     |
+| ---------- | ---------------------------------- | -------------------------------------------------------------------- |
+| `BANNER`   | Главная, каталог, страницы тайтлов | С пометкой, место зарезервировано — вёрстка не скачет                |
+| `PREROLL`  | Перед контентом                    | По умолчанию можно пропустить через 5 с                              |
+| `MIDROLL`  | В середине                         | Только на тайтлах ≥ 45 мин, с интервалами, никогда в последние 2 мин |
+| `POSTROLL` | После контента                     | Можно пропустить                                                     |
+| `NATIVE`   | В сетке каталога                   | Явная пометка «Реклама»                                              |
 
-### Event funnel
+### Воронка событий
 
-Eleven events, recorded server-side: `AD_REQUEST`, `AD_LOADED`,
+Одиннадцать событий, фиксируются на сервере: `AD_REQUEST`, `AD_LOADED`,
 `AD_IMPRESSION`, `AD_START`, `AD_QUARTILE_25`, `AD_QUARTILE_50`,
 `AD_QUARTILE_75`, `AD_COMPLETE`, `AD_SKIP`, `AD_CLICK`, `AD_ERROR`.
 
-Impressions use an MRC-style viewability gate (50% of pixels for one continuous
-second) rather than firing on render, so the numbers mean something.
+Показы считаются по критерию видимости в духе MRC (50% пикселей в течение одной
+непрерывной секунды), а не по факту отрисовки — чтобы цифры что-то значили.
 
-### Decision order
+### Порядок принятия решения
 
-`AdService.getSlot()` short-circuits in a fixed order and always returns the
-reason:
+`AdService.getSlot()` выходит по первому совпадению в фиксированном порядке и
+всегда возвращает причину:
 
 ```
-unknown_placement → disabled → premium → disabled (type not allowed)
+unknown_placement → disabled → premium → disabled (тип не разрешён)
   → no_consent → frequency_capped → provider.getAd()
-  → no_fill (house-ad backfill first) → ok
+  → no_fill (сначала подстановка собственной рекламы) → ok
 ```
 
-The client therefore always knows _why_ a slot is blank, which turns "ads
-aren't showing" from a guess into a lookup.
+Поэтому клиент всегда знает, _почему_ слот пуст, и «реклама не показывается»
+превращается из догадки в справку.
 
-### Frequency policy
+### Политика частоты
 
-Defaults in `packages/config/src/ads.ts`, overridable per environment and then
-per placement; the stricter value wins.
+Значения по умолчанию — в `packages/config/src/ads.ts`, переопределяются на
+уровне окружения, а затем на уровне рекламного места; выигрывает более строгое.
 
-| Setting                        | Default |
-| ------------------------------ | ------- |
-| `MAX_PREROLL_PER_SESSION`      | 1       |
-| `MAX_MIDROLL_PER_HOUR`         | 2       |
-| `AD_COOLDOWN_SECONDS`          | 600     |
-| `MIDROLL_MIN_DURATION_SECONDS` | 2700    |
-| `SKIP_AFTER_SECONDS`           | 5       |
+| Параметр                       | По умолчанию |
+| ------------------------------ | ------------ |
+| `MAX_PREROLL_PER_SESSION`      | 1            |
+| `MAX_MIDROLL_PER_HOUR`         | 2            |
+| `AD_COOLDOWN_SECONDS`          | 600          |
+| `MIDROLL_MIN_DURATION_SECONDS` | 2700         |
+| `SKIP_AFTER_SECONDS`           | 5            |
 
-Counters live in Redis, keyed by a salted session hash. Two deliberate
-asymmetries:
+Счётчики лежат в Redis по ключу из посоленного хеша сессии. Две намеренные
+асимметрии:
 
-- **Video ads fail closed.** If the counter is unreachable the count is
-  _unknown_, and no video ad is served — a cache outage must not flood viewers.
-- **Banners fail open.** They are non-intrusive, so an unknown counter still
-  serves.
+- **Видеореклама отказывает при сбое.** Если счётчик недоступен, значение
+  _неизвестно_, и видеореклама не показывается — сбой кэша не должен заливать
+  зрителя рекламой.
+- **Баннеры при сбое показываются.** Они не мешают просмотру, поэтому при
+  неизвестном счётчике баннер всё же отдаётся.
 
-A creative that never loads cannot hold playback hostage: an 8-second watchdog
-reports `AD_ERROR: load_timeout` and releases the break.
+Креатив, который не загружается, не может держать воспроизведение: сторожевой
+таймер на 8 секунд фиксирует `AD_ERROR: load_timeout` и отпускает паузу.
 
-### What advertisers get
+### Что получают рекламодатели
 
-Placement, page type and coarse context. No email, no name, no precise
-location, no cross-site identifier. Ad requests carry a rotating pseudonymous
-session id, not a user id.
-
----
-
-## Consent and privacy
-
-Full detail in [docs/PRIVACY.md](docs/PRIVACY.md).
-
-Three categories: **Essential** (always on, cannot be switched off),
-**Analytics**, **Advertising**. The banner appears on first visit when
-`CONSENT_REQUIRED=true`; the decision is stored in a first-party cookie for 180
-days and mirrored to `ConsentRecord` for a durable audit trail. Bumping
-`CONSENT_VERSION` re-asks everyone. Preferences are reachable from the footer on
-every page.
-
-**Nothing advertising-related loads before consent.** No ad SDK, no ad request,
-no ad cookie. Analytics is gated the same way. This is enforced in the API too:
-`AdService` refuses a slot with `no_consent`, so a client bug cannot leak past
-the gate. The e2e suite asserts both directions — no ad request while consent is
-withheld, and an ad request once it is granted.
-
-**A note on the consent cookie.** The store reads and writes `document.cookie`
-directly rather than using `useCookie`. `useCookie` is backed by `useState`,
-which hydrates from the SSR payload — and because pages are edge-cached, that
-payload can come from a render made for a visitor who had no cookie, at which
-point Nuxt flushes `null` back and _deletes a real visitor's consent_. Owning
-the cookie removes that class of bug. The banner is client-only for the same
-reason.
-
-Data minimisation: registration asks for email, password and a display name.
-IP addresses and session ids are stored **pseudonymised** with
-`ANALYTICS_SALT`, never raw.
+Рекламное место, тип страницы и грубый контекст. Ни email, ни имени, ни точной
+геолокации, ни межсайтового идентификатора. Рекламные запросы несут
+ротируемый псевдонимный идентификатор сессии, а не идентификатор пользователя.
 
 ---
 
-## Premium subscriptions
+## Согласия и приватность
 
-|                        | Free        | Premium                                  |
-| ---------------------- | ----------- | ---------------------------------------- |
-| Price                  | 0           | $7.99/month, or yearly at ~2 months free |
-| Max quality            | 720p        | 1080p                                    |
-| Advertising            | Yes, capped | None                                     |
-| Catalogue              | Full        | Full                                     |
-| History and favourites | Yes         | Yes                                      |
+Подробно — в [docs/PRIVACY.md](docs/PRIVACY.md).
 
-`SubscriptionService` owns entitlement; the provider owns money. That split is
-why `MockPaymentProvider` can drive the entire flow — checkout redirects to
-`/premium/checkout` inside the app, activation flips the entitlement, and the
-ad layer stops serving immediately, with no payment network involved. Switching
-to Stripe is `PAYMENT_PROVIDER=stripe` plus price ids and a webhook secret.
+Три категории: **Необходимые** (всегда включены, отключить нельзя),
+**Аналитика**, **Реклама**. Баннер появляется при первом визите, если
+`CONSENT_REQUIRED=true`; решение хранится в first-party cookie 180 дней и
+дублируется в `ConsentRecord` как долговременная запись. Повышение
+`CONSENT_VERSION` заново спрашивает всех. Настройки доступны из футера на любой
+странице.
 
-Cancellation is at period end, so entitlement survives until the paid term
-expires. `scripts/maintenance.mjs` expires lapsed subscriptions and prunes dead
-refresh tokens.
+**Ничего рекламного не загружается до получения согласия.** Ни рекламного SDK,
+ни рекламного запроса, ни рекламной cookie. Аналитика ограничена так же. И это
+проверяется в API: `AdService` отказывает в слоте с причиной `no_consent`,
+поэтому ошибка на клиенте не может обойти запрет. E2E-набор проверяет оба
+направления — нет рекламного запроса, пока согласия нет, и запрос появляется,
+как только оно дано.
+
+**Замечание о cookie согласия.** Стор читает и пишет `document.cookie`
+напрямую, а не через `useCookie`. `useCookie` работает поверх `useState`,
+который гидратируется из SSR-payload — а поскольку страницы кэшируются на edge,
+этот payload может прийти от рендера, сделанного для посетителя без cookie, и
+тогда Nuxt запишет обратно `null` и _удалит согласие реального посетителя_.
+Владение cookie убирает весь этот класс ошибок. Баннер по той же причине
+рендерится только на клиенте.
+
+Минимизация данных: при регистрации спрашиваются email, пароль и отображаемое
+имя. IP-адреса и идентификаторы сессий хранятся **псевдонимизированными** с
+`ANALYTICS_SALT`, никогда в открытом виде.
 
 ---
 
-## Search and recommendations
+## Подписка Premium
 
-**Search** uses PostgreSQL trigram (`pg_trgm`) GIN indexes, so it tolerates
-typos and partial words without a separate search service. The header
-autocomplete is debounced client-side and cached server-side for 60 seconds.
+|                       | Бесплатный                   | Premium                                  |
+| --------------------- | ---------------------------- | ---------------------------------------- |
+| Цена                  | 0                            | $7.99/мес или год примерно за 10 месяцев |
+| Максимальное качество | 720p                         | 1080p                                    |
+| Реклама               | Есть, с ограничением частоты | Нет                                      |
+| Каталог               | Полный                       | Полный                                   |
+| История и избранное   | Есть                         | Есть                                     |
 
-**Recommendations** are a transparent, explainable score rather than a black
-box:
+`SubscriptionService` владеет правами доступа, провайдер — деньгами. Именно
+поэтому `MockPaymentProvider` способен провести весь цикл: оплата
+перенаправляет на `/premium/checkout` внутри приложения, активация
+переключает права, и рекламный слой немедленно перестаёт показывать рекламу —
+без всякой платёжной сети. Переход на Stripe — это
+`PAYMENT_PROVIDER=stripe` плюс идентификаторы цен и секрет вебхука.
+
+Отмена действует до конца оплаченного периода, поэтому доступ сохраняется до
+его истечения. `scripts/maintenance.mjs` закрывает истёкшие подписки и удаляет
+мёртвые refresh-токены.
+
+---
+
+## Поиск и рекомендации
+
+**Поиск** работает на триграммных GIN-индексах PostgreSQL (`pg_trgm`), поэтому
+переносит опечатки и частичные слова без отдельного поискового движка.
+Автодополнение в шапке использует debounce на клиенте и кэш на 60 секунд на
+сервере.
+
+**Рекомендации** — это прозрачная и объяснимая формула, а не «чёрный ящик»:
 
 ```
 score = genreMatch·0.4 + popularity·0.3 + rating·0.2 + recentActivity·0.1
 ```
 
-`genreMatch` comes from the viewer's watch history and favourites; `popularity`
-is a time-decayed score kept on `Movie`. A signed-out visitor gets the popular
-fallback, so the row is never empty.
+`genreMatch` берётся из истории просмотров и избранного, `popularity` — это
+затухающая со временем оценка, которая хранится в `Movie`. Посетителю без
+входа отдаётся популярное, поэтому полка никогда не бывает пустой.
 
 ---
 
-## Caching
+## Кэширование
 
-| Key                     | TTL   |
-| ----------------------- | ----- |
-| `cache:movies:list`     | 120s  |
-| `cache:movies:detail`   | 300s  |
-| `cache:movies:related`  | 600s  |
-| `cache:movies:trending` | 300s  |
-| `cache:genres`          | 3600s |
-| `cache:search`          | 60s   |
-| `cache:admin:dashboard` | 60s   |
+| Ключ                    | TTL    |
+| ----------------------- | ------ |
+| `cache:movies:list`     | 120 с  |
+| `cache:movies:detail`   | 300 с  |
+| `cache:movies:related`  | 600 с  |
+| `cache:movies:trending` | 300 с  |
+| `cache:genres`          | 3600 с |
+| `cache:search`          | 60 с   |
+| `cache:admin:dashboard` | 60 с   |
 
-The cache wrapper **fails open**: if Redis is unavailable the request falls
-through to Postgres. An outage costs latency, not availability.
+Обёртка кэша **не блокирует работу при сбое**: если Redis недоступен, запрос
+идёт в Postgres. Отказ кэша стоит задержки, а не доступности.
 
-Two hard-won rules:
+Два правила, выведенных на практике:
 
-- **Cache DTOs, not rows.** Caching a Prisma row and reading it back produced
-  `createdAt.toISOString is not a function`, because JSON round-tripping turns
-  a `Date` into a string. Services now serialise before caching.
-- **Invalidate on write.** Admin mutations and `db:seed` both clear the
-  affected prefixes, so a change is visible immediately.
+- **Кэшировать DTO, а не строки БД.** Кэширование строки Prisma и чтение её
+  обратно давало `createdAt.toISOString is not a function`, потому что при
+  проходе через JSON `Date` превращается в строку. Теперь сервисы
+  сериализуют данные перед кэшированием.
+- **Сбрасывать кэш при записи.** И админские изменения, и `db:seed` чистят
+  затронутые префиксы, поэтому правка видна сразу.
 
-Nuxt adds a second layer: catalogue pages use `routeRules` with `swr`, so the
-edge serves a cached render while revalidating. Anything per-visitor is wrapped
-in `<ClientOnly>` so it never enters a shared payload.
+Nuxt добавляет второй слой: страницы каталога используют `routeRules` со `swr`,
+поэтому edge отдаёт кэшированный рендер и обновляет его в фоне. Всё, что
+зависит от конкретного посетителя, обёрнуто в `<ClientOnly>`, чтобы никогда не
+попасть в общий payload.
 
 ---
 
-## Analytics
+## Аналитика
 
-First-party, no third-party tracker. Eleven event types:
+Собственная, без сторонних трекеров. Одиннадцать типов событий:
 
 `page_view`, `movie_view`, `watch_start`, `watch_progress`, `watch_complete`,
 `favorite_add`, `favorite_remove`, `search`, `ad_impression`, `ad_click`,
 `subscription_start`.
 
-Events go through `AnalyticsProvider`, so the sink is swappable: `database`
-(default, feeds the admin dashboard), `console` (development), `noop`
-(disabled). Collection is gated on analytics consent, and identifiers are
-salted before storage.
+События идут через `AnalyticsProvider`, поэтому приёмник заменяем: `database`
+(по умолчанию, питает дашборд админки), `console` (разработка), `noop`
+(отключено). Сбор ограничен согласием на аналитику, а идентификаторы солятся
+перед сохранением.
 
 ---
 
 ## SEO
 
-- Server-rendered catalogue and title pages with per-page `title`,
-  `description`, canonical URL and OpenGraph/Twitter tags.
-- JSON-LD `Movie` / `TVSeries` structured data on every title page. `<` is
-  escaped before embedding, so a title containing a closing script tag cannot
-  break out of the element.
-- Generated `sitemap.xml` covering the catalogue and legal pages, and a
-  `robots.txt` that points at it while excluding `/account`, `/favorites`,
-  `/history` and `/watch/*`.
-- The player page is explicitly `noindex` — it is a viewer surface, not a
-  landing page.
+- Каталог и страницы тайтлов рендерятся на сервере, с собственными `title`,
+  `description`, каноническим URL и тегами OpenGraph/Twitter.
+- Структурированные данные JSON-LD `Movie` / `TVSeries` на каждой странице
+  тайтла. Символ `<` экранируется перед вставкой, поэтому название с закрывающим
+  тегом script не может «сбежать» из элемента.
+- Генерируемый `sitemap.xml` с каталогом и юридическими страницами и
+  `robots.txt`, который на него указывает и при этом исключает `/account`,
+  `/favorites`, `/history` и `/watch/*`.
+- Страница плеера явно помечена `noindex` — это поверхность для зрителя, а не
+  точка входа из поиска.
 
 ---
 
-## Admin panel
+## Админ-панель
 
-An SPA on `:3001`, deliberately not server-rendered: it is behind a login, so
-SSR would buy nothing.
+SPA на `:3001`, намеренно без серверного рендеринга: она за логином, так что
+SSR ничего бы не дал.
 
-- **Dashboard** — users, subscriptions, watch time, ad funnel, top titles,
-  charts over the last two weeks.
-- **Catalogue** — create, edit, publish, archive; manage genres, seasons,
-  episodes and renditions; upload artwork through `StorageProvider`.
-- **Advertising** — placements, per-placement frequency overrides, enable/
-  disable, and the funnel breakdown per placement.
-- **Users** — search, inspect, change roles (`SUPER_ADMIN` only).
-- **Audit** — who changed what, when, with a diff.
-
----
-
-## Mobile and UI
-
-Dark, cinematic and mobile-first. Verified on an iPhone-class viewport and
-Android Chrome, and covered by a dedicated Playwright `mobile` project.
-
-- Fluid type and spacing; no fixed-width layouts.
-- `env(safe-area-inset-*)` respected, so nothing hides behind a notch or a home
-  indicator.
-- A bottom navigation bar on small screens, with `touch-manipulation` and
-  suppressed tap highlights on controls.
-- Controls carry generous padding rather than icon-sized hit areas, so they
-  stay comfortable to tap on a phone.
-- Reserved space for every image and ad slot, so the page does not shift as
-  things load.
-- `prefers-reduced-motion` honoured.
-- Keyboard-reachable player controls with visible focus rings, and `aria-label`
-  on icon-only buttons.
+- **Дашборд** — пользователи, подписки, время просмотра, рекламная воронка,
+  топ тайтлов, графики за последние две недели.
+- **Каталог** — создание, редактирование, публикация, архивирование;
+  управление жанрами, сезонами, эпизодами и вариантами качества; загрузка
+  обложек через `StorageProvider`.
+- **Реклама** — рекламные места, переопределение частоты для каждого,
+  включение и отключение, разбивка воронки по местам.
+- **Пользователи** — поиск, просмотр, смена ролей (только `SUPER_ADMIN`).
+- **Аудит** — кто что изменил и когда, с разницей.
 
 ---
 
-## Security
+## Мобильная версия и интерфейс
 
-Full notes in [docs/SECURITY.md](docs/SECURITY.md).
+Тёмная, «кинематографичная», mobile-first. Проверено на вьюпорте класса iPhone
+и в Android Chrome, покрыто отдельным проектом `mobile` в Playwright.
 
-- Argon2id password hashing; **no plaintext password anywhere**, including logs.
-- Refresh tokens stored as hashes, rotated on use, with family-based theft
-  detection.
-- Access tokens in memory only.
-- Zod validation at **every** route boundary — nothing reaches a service
-  unvalidated.
-- Parameterised queries throughout (Prisma); no string-built SQL.
-- Helmet security headers and a strict CORS allow-list.
-- Rate limiting globally and, more tightly, on auth routes.
-- CSRF double-submit on state-changing verbs.
-- RBAC enforced server-side, with an audit trail on privileged mutations.
-- Provider secrets and signing keys are server-only.
-- No user-controlled HTML is ever rendered as markup.
-- The API refuses to boot in production with example or weak secrets.
+- Плавные размеры шрифтов и отступов; фиксированной ширины нет нигде.
+- `env(safe-area-inset-*)` учитывается, поэтому ничего не прячется за «челкой»
+  или полосой home-indicator.
+- Нижняя навигация на маленьких экранах, с `touch-manipulation` и снятой
+  подсветкой тапа на элементах управления.
+- У элементов управления щедрые внутренние отступы, а не area размером с
+  иконку, поэтому по ним удобно попадать с телефона.
+- Под каждое изображение и рекламный слот зарезервировано место, поэтому
+  страница не скачет по мере загрузки.
+- `prefers-reduced-motion` соблюдается.
+- Элементы плеера доступны с клавиатуры и имеют видимое кольцо фокуса, у
+  кнопок-иконок есть `aria-label`.
 
 ---
 
-## Observability
+## Безопасность
 
-Every request logs one structured line:
+Подробные заметки — в [docs/SECURITY.md](docs/SECURITY.md).
+
+- Хеширование паролей Argon2id; **пароля в открытом виде нет нигде**, включая
+  логи.
+- Refresh-токены хранятся хешами, ротируются при использовании, с
+  обнаружением кражи по семье токенов.
+- Access-токены только в памяти.
+- Валидация Zod на **каждой** границе маршрута — до сервиса не доходит ничего
+  непроверенного.
+- Везде параметризованные запросы (Prisma); SQL строками не собирается.
+- Заголовки безопасности Helmet и строгий белый список CORS.
+- Рейт-лимиты глобально и, более жёсткие, на маршрутах аутентификации.
+- CSRF double-submit на изменяющих методах.
+- RBAC применяется на сервере, привилегированные изменения пишутся в аудит.
+- Секреты провайдеров и ключи подписи существуют только на сервере.
+- HTML, полученный от пользователя, никогда не рендерится как разметка.
+- В продакшене API отказывается стартовать с примерными или слабыми секретами.
+
+---
+
+## Наблюдаемость
+
+Каждый запрос пишет одну структурированную строку:
 
 ```json
 {
@@ -892,123 +913,126 @@ Every request logs one structured line:
 }
 ```
 
-Errors add an `errorId` that is also returned to the client, so a
-user-reported id points straight at the failing request. `LOG_LEVEL` is
-configurable; `/health/ready` checks Postgres so an orchestrator can tell
-"process alive" from "actually able to serve".
+К ошибкам добавляется `errorId`, который возвращается и клиенту, поэтому
+идентификатор из жалобы указывает прямо на упавший запрос. `LOG_LEVEL`
+настраивается; `/health/ready` проверяет Postgres, чтобы оркестратор мог
+отличить «процесс жив» от «действительно может обслуживать».
 
 ---
 
-## Development
+## Разработка
 
 ```bash
-pnpm typecheck   # tsc + vue-tsc across every workspace
+pnpm typecheck   # tsc + vue-tsc по всем воркспейсам
 pnpm lint        # ESLint (flat config)
-pnpm lint:fix    # ESLint with --fix
+pnpm lint:fix    # ESLint с --fix
 pnpm format      # Prettier
-pnpm test        # unit + integration tests
-pnpm test:e2e    # Playwright, against a running stack
-pnpm build       # build every app
-pnpm clean       # remove build output and caches
+pnpm test        # юнит- и интеграционные тесты
+pnpm test:e2e    # Playwright по поднятому стеку
+pnpm build       # сборка всех приложений
+pnpm clean       # удалить сборки и кэши
 ```
 
-**Useful details**
+**Полезные детали**
 
-- The API hot-reloads with `tsx watch`; the Nuxt apps use Vite HMR.
-- Password reset and verification links are printed to the API log when
+- API перезагружается через `tsx watch`; приложения Nuxt используют Vite HMR.
+- Ссылки сброса пароля и подтверждения печатаются в лог API при
   `MAIL_PROVIDER=console`.
-- `MockPaymentProvider` sends checkout to `/premium/checkout` inside the app, so
-  the whole subscribe → activate → entitlement flow works with no payment
-  network.
-- Artwork is generated on demand as SVG by `GET /placeholder/poster.svg`, so the
-  demo needs no image assets.
-- ESLint parses `.vue` files with `vue-eslint-parser` wrapping the TypeScript
-  parser; without that nesting, every SFC script block reports as a parse error.
+- `MockPaymentProvider` отправляет оплату на `/premium/checkout` внутри
+  приложения, поэтому весь цикл «подписка → активация → права» работает без
+  платёжной сети.
+- Обложки генерируются на лету как SVG через `GET /placeholder/poster.svg`,
+  поэтому демо не нуждается в файлах изображений.
+- ESLint разбирает `.vue` через `vue-eslint-parser`, внутри которого вложен
+  парсер TypeScript; без этой вложенности каждый блок script в SFC
+  сообщает об ошибке разбора.
 
 ---
 
-## Script reference
+## Справочник скриптов
 
-| Script                                       | Does                                                          |
+| Скрипт                                       | Что делает                                                    |
 | -------------------------------------------- | ------------------------------------------------------------- |
-| `pnpm dev`                                   | All three apps in parallel                                    |
-| `pnpm dev:api` / `dev:web` / `dev:admin`     | One app                                                       |
-| `pnpm build`                                 | Build every app (`--if-present`: packages have no build step) |
-| `pnpm start`                                 | Run the built apps                                            |
-| `pnpm typecheck`                             | `tsc` + `vue-tsc` across every workspace                      |
+| `pnpm dev`                                   | Все три приложения параллельно                                |
+| `pnpm dev:api` / `dev:web` / `dev:admin`     | Одно приложение                                               |
+| `pnpm build`                                 | Сборка всех приложений (`--if-present`: у пакетов нет сборки) |
+| `pnpm start`                                 | Запуск собранных приложений                                   |
+| `pnpm typecheck`                             | `tsc` + `vue-tsc` по всем воркспейсам                         |
 | `pnpm lint` / `lint:fix`                     | ESLint                                                        |
 | `pnpm format`                                | Prettier                                                      |
-| `pnpm test`                                  | Every unit and integration suite                              |
+| `pnpm test`                                  | Все юнит- и интеграционные наборы                             |
 | `pnpm test:e2e`                              | Playwright                                                    |
-| `pnpm db:migrate` / `db:migrate:deploy`      | Migrations (dev / production)                                 |
-| `pnpm db:seed` / `db:reset` / `db:studio`    | Demo data, full reset, Prisma Studio                          |
-| `pnpm db:generate` / `db:push`               | Prisma client, schema push                                    |
-| `pnpm docker:up` / `down` / `logs` / `build` | Compose shortcuts                                             |
-| `pnpm clean`                                 | Remove build output, caches and `node_modules`                |
+| `pnpm db:migrate` / `db:migrate:deploy`      | Миграции (разработка / продакшен)                             |
+| `pnpm db:seed` / `db:reset` / `db:studio`    | Демо-данные, полный сброс, Prisma Studio                      |
+| `pnpm db:generate` / `db:push`               | Клиент Prisma, применение схемы                               |
+| `pnpm docker:up` / `down` / `logs` / `build` | Сокращения для compose                                        |
+| `pnpm clean`                                 | Удалить сборки, кэши и `node_modules`                         |
 
 ---
 
-## Testing
+## Тестирование
 
-| Suite                   | Command                                    | Needs              | Count           |
-| ----------------------- | ------------------------------------------ | ------------------ | --------------- |
-| API unit + integration  | `pnpm --filter @streambox/api test`        | Postgres + Redis   | 173             |
-| `@streambox/validation` | `pnpm --filter @streambox/validation test` | —                  | 42              |
-| `@streambox/ui`         | `pnpm --filter @streambox/ui test`         | —                  | 20              |
-| Web unit                | `pnpm --filter @streambox/web test`        | —                  | 9               |
-| End-to-end              | `pnpm test:e2e`                            | Full stack, seeded | 66 (+4 skipped) |
+| Набор                      | Команда                                    | Требует             | Количество        |
+| -------------------------- | ------------------------------------------ | ------------------- | ----------------- |
+| API, юнит + интеграционные | `pnpm --filter @streambox/api test`        | Postgres + Redis    | 173               |
+| `@streambox/validation`    | `pnpm --filter @streambox/validation test` | —                   | 42                |
+| `@streambox/ui`            | `pnpm --filter @streambox/ui test`         | —                   | 20                |
+| Веб, юнит                  | `pnpm --filter @streambox/web test`        | —                   | 9                 |
+| End-to-end                 | `pnpm test:e2e`                            | Полный стек с сидом | 66 (+4 пропущено) |
 
-All green as of the last full run. The 4 skipped are `mobile.spec.ts` correctly
-skipping itself on the desktop project.
+На момент последнего полного прогона всё зелёное. Пропущенные 4 — это
+`mobile.spec.ts`, который корректно пропускает себя в проекте desktop.
 
-Integration tests run against a dedicated `streambox_test` **schema** in the
-same database (no extra privileges needed) and Redis database 15, both wiped
-between cases. They exercise the real HTTP stack through `app.inject()` — real
-plugins, real middleware, real queries — rather than calling services directly.
+Интеграционные тесты идут в отдельную **схему** `streambox_test` в той же базе
+(дополнительных прав не нужно) и в базу Redis 15, обе чистятся между кейсами.
+Они прогоняют настоящий HTTP-стек через `app.inject()` — настоящие плагины,
+настоящие middleware, настоящие запросы, — а не вызывают сервисы напрямую.
 
-The e2e suite drives a real browser over the real stack, in two projects
-(`desktop` and `mobile`), covering: consent gating in both directions, auth and
-favourites persistence, catalogue filtering and sorting, search, the 404 page,
-the player and ad funnel for free and premium viewers, the quality cap, the full
-premium purchase flow, SEO surfaces and the mobile layout.
+E2E-набор водит настоящий браузер по настоящему стеку, в двух проектах
+(`desktop` и `mobile`), и покрывает: работу согласий в обе стороны,
+аутентификацию и сохранение избранного, фильтры и сортировку каталога, поиск,
+страницу 404, плеер и рекламную воронку для бесплатного и premium-зрителя,
+ограничение качества, полный цикл покупки Premium, SEO-поверхности и мобильную
+вёрстку.
 
 ```bash
-# Point Playwright at a Chromium it did not download itself:
+# Указать Playwright на Chromium, который он не скачивал сам:
 PLAYWRIGHT_CHROMIUM_PATH=/path/to/chrome pnpm test:e2e
 
-# Reuse servers you already started. Start the API with raised limits in that
-# case — one browser driving the whole suite from a single IP legitimately
-# exceeds the production rate limits, and throttled requests look like
-# application failures. (Playwright's own `webServer` does this for you.)
+# Переиспользовать уже запущенные серверы. В этом случае поднимайте API с
+# поднятыми лимитами — один браузер, прогоняющий весь набор с одного IP,
+# закономерно выходит за продакшен-лимиты, и заблокированные запросы выглядят
+# как ошибки приложения. (Собственный `webServer` Playwright делает это сам.)
 RATE_LIMIT_MAX=100000 AUTH_RATE_LIMIT_MAX=100000 pnpm dev:api
 E2E_NO_SERVER=1 pnpm test:e2e
 ```
 
-`E2E_NO_SERVER=1` requires servers to already be listening — Playwright will not
-start them for you, and every test fails immediately if nothing is on the port.
+`E2E_NO_SERVER=1` требует уже слушающих серверов — Playwright их не поднимет, и
+если на порту ничего нет, все тесты падают сразу.
 
 ---
 
 ## Docker
 
 ```bash
-cp .env.example .env      # set real secrets first
+cp .env.example .env      # сначала задайте настоящие секреты
 docker compose up -d --build
 ```
 
-Services: `postgres`, `redis`, `api`, `web`, `admin`, `nginx`. Everything is
-reachable through Nginx on **http://localhost:8080** —
-`/` (site), `/admin/` (panel), `/api/` (API), `/vod/` (video origin).
+Сервисы: `postgres`, `redis`, `api`, `web`, `admin`, `nginx`. Всё доступно через
+Nginx на **http://localhost:8080** — `/` (сайт), `/admin/` (панель), `/api/`
+(API), `/vod/` (источник видео).
 
-All images are multi-stage builds and run as a non-root user. Postgres and Redis
-have healthchecks, and the app services wait on them. Migrations run from the
-API entrypoint on start (`RUN_MIGRATIONS=true`). To load the demo catalogue
-once: `RUN_SEED=true docker compose up -d api`.
+Все образы — многостадийные сборки и работают от непривилегированного
+пользователя. У Postgres и Redis есть healthcheck, приложения ждут их
+готовности. Миграции применяются из entrypoint API при старте
+(`RUN_MIGRATIONS=true`). Загрузить демо-каталог один раз:
+`RUN_SEED=true docker compose up -d api`.
 
-`docker-compose.dev.yml` is the lightweight variant — Postgres and Redis only —
-for when you want the apps running natively with hot reload.
+`docker-compose.dev.yml` — облегчённый вариант, только Postgres и Redis, для
+случая, когда приложения запускаются нативно с горячей перезагрузкой.
 
-Scale a stateless service horizontally:
+Горизонтальное масштабирование сервиса без состояния:
 
 ```bash
 docker compose up -d --scale api=3 --scale web=2
@@ -1016,83 +1040,87 @@ docker compose up -d --scale api=3 --scale web=2
 
 ---
 
-## Production deployment
+## Развёртывание в продакшене
 
-Full walk-through in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). The short version:
+Полное описание — в [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Кратко:
 
-1. Generate fresh secrets; the API refuses example values in production.
-2. Point `VIDEO_PROVIDER` at your real video platform and set
-   `VIDEO_CDN_BASE_URL`; template `VIDEO_SIGNING_KEY` into the Nginx config so
-   the edge can validate signed URLs.
-3. Set `AD_PROVIDER`, the ad unit paths on each placement, and confirm the
-   frequency policy.
-4. Set `PAYMENT_PROVIDER=stripe` with its price ids and webhook secret.
-5. Set `COOKIE_SECURE=true`, a real `COOKIE_DOMAIN` and the exact
+1. Сгенерируйте новые секреты; в продакшене API отвергает примерные значения.
+2. Направьте `VIDEO_PROVIDER` на вашу реальную видеоплатформу и задайте
+   `VIDEO_CDN_BASE_URL`; подставьте `VIDEO_SIGNING_KEY` в конфигурацию Nginx,
+   чтобы edge мог проверять подписанные URL.
+3. Задайте `AD_PROVIDER`, пути рекламных блоков для каждого места и проверьте
+   политику частоты.
+4. Задайте `PAYMENT_PROVIDER=stripe` с идентификаторами цен и секретом вебхука.
+5. Задайте `COOKIE_SECURE=true`, реальный `COOKIE_DOMAIN` и точный
    `CORS_ORIGINS`.
-6. Terminate TLS at the load balancer or add certificates to Nginx.
-7. Run `pnpm db:migrate:deploy` as a release step, or leave it to the
-   entrypoint.
-8. Schedule `scripts/maintenance.mjs` (token pruning, subscription expiry).
+6. Терминируйте TLS на балансировщике или добавьте сертификаты в Nginx.
+7. Запускайте `pnpm db:migrate:deploy` как шаг релиза или оставьте это
+   entrypoint'у.
+8. Поставьте `scripts/maintenance.mjs` в расписание (очистка токенов, истечение
+   подписок).
 
-**Scaling.** `api`, `web` and `admin` are stateless and scale horizontally;
-session state lives in Postgres and Redis, not in process memory. Postgres is
-the one component that needs a real plan — read replicas for the catalogue, and
-the indexes described in [docs/DATABASE.md](docs/DATABASE.md).
+**Масштабирование.** `api`, `web` и `admin` не хранят состояния и масштабируются
+горизонтально; состояние сессий живёт в Postgres и Redis, а не в памяти
+процесса. Единственный компонент, которому нужен настоящий план, — Postgres:
+read-реплики для каталога и индексы, описанные в
+[docs/DATABASE.md](docs/DATABASE.md).
 
 ---
 
-## Demo accounts
+## Демо-аккаунты
 
-Created by `pnpm db:seed` (passwords come from `SEED_ADMIN_PASSWORD` /
+Создаются `pnpm db:seed` (пароли берутся из `SEED_ADMIN_PASSWORD` /
 `SEED_USER_PASSWORD`):
 
-| Email                       | Role / plan    | Password      |
-| --------------------------- | -------------- | ------------- |
-| `admin@streambox.local`     | SUPER_ADMIN    | `Admin12345!` |
-| `manager@streambox.local`   | ADMIN          | `Admin12345!` |
-| `moderator@streambox.local` | MODERATOR      | `Admin12345!` |
-| `viewer1@streambox.local`   | USER — Premium | `User12345!`  |
-| `viewer6@streambox.local`   | USER — Free    | `User12345!`  |
+| Email                       | Роль / тариф      | Пароль        |
+| --------------------------- | ----------------- | ------------- |
+| `admin@streambox.local`     | SUPER_ADMIN       | `Admin12345!` |
+| `manager@streambox.local`   | ADMIN             | `Admin12345!` |
+| `moderator@streambox.local` | MODERATOR         | `Admin12345!` |
+| `viewer1@streambox.local`   | USER — Premium    | `User12345!`  |
+| `viewer6@streambox.local`   | USER — бесплатный | `User12345!`  |
 
-There are seven viewer accounts, `viewer1`–`viewer7`. `viewer1`–`viewer3` have
-active Premium subscriptions (one set to cancel at period end); `viewer4` and
-`viewer5` have lapsed ones, which is what you want when testing how expiry
-behaves; `viewer6` and `viewer7` are on the free, ad-supported plan.
+Всего семь зрительских аккаунтов, `viewer1`–`viewer7`. У `viewer1`–`viewer3`
+активные подписки Premium (у одной стоит отмена в конце периода), у `viewer4` и
+`viewer5` — истёкшие, что удобно при проверке поведения после окончания
+подписки, `viewer6` и `viewer7` — на бесплатном тарифе с рекламой.
 
-Sign in as `viewer6` to see advertising, and as `viewer1` to confirm it is
-absent and 1080p is available.
-
----
-
-## Troubleshooting
-
-| Symptom                                            | Cause and fix                                                                                                                                                     |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| API exits at boot with a config error              | A secret is missing or too short. The validator names the variable — it fails fast on purpose.                                                                    |
-| Everything 429s during a local test run            | The API's own rate limiter. Start it with `RATE_LIMIT_MAX=100000 AUTH_RATE_LIMIT_MAX=100000` for e2e work.                                                        |
-| Every e2e test fails instantly                     | `E2E_NO_SERVER=1` with nothing listening. Drop the flag and let Playwright manage the servers.                                                                    |
-| Stale data after `db:seed`                         | A previous run's cache. The seed now invalidates Redis itself; if you are mid-debug, flush the cache prefixes.                                                    |
-| A dev server ignores changed env vars              | An orphaned `tsx watch` still holds the port. Find it with `fuser -n tcp 4000` and kill the process group — matching on the command name can kill your own shell. |
-| `vue-tsc` reports nonsense syntax errors in an SFC | A literal closing `script` tag inside a comment in the script block terminates the block early. Reword the comment.                                               |
-| `pnpm build` fails on a package                    | Packages are consumed as source and have no build script; the root script uses `--if-present`.                                                                    |
-| Video 403s from the edge                           | The nginx `secure_link` secret does not match `VIDEO_SIGNING_KEY`, or the signed path is missing its `/vod` prefix.                                               |
-| Migration fails on `pg_trgm`                       | The extension must be created `WITH SCHEMA public` and referenced as `public.gin_trgm_ops` so it resolves inside the test schema.                                 |
+Войдите как `viewer6`, чтобы увидеть рекламу, и как `viewer1`, чтобы убедиться,
+что её нет и доступно 1080p.
 
 ---
 
-## Documentation
+## Решение проблем
 
-| Document                                | Contents                                                        |
-| --------------------------------------- | --------------------------------------------------------------- |
-| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Services, request flow, provider abstractions, caching, scaling |
-| [API.md](docs/API.md)                   | Every endpoint, payloads, error codes                           |
-| [DATABASE.md](docs/DATABASE.md)         | Models, relationships, indexes, migrations                      |
-| [DEPLOYMENT.md](docs/DEPLOYMENT.md)     | Docker, Nginx, scaling, backups, operations                     |
-| [ADVERTISING.md](docs/ADVERTISING.md)   | Placements, providers, frequency policy, event funnel           |
-| [VIDEO.md](docs/VIDEO.md)               | Playback pipeline, providers, signed URLs, transcoding ladder   |
-| [SECURITY.md](docs/SECURITY.md)         | Auth model, RBAC, hardening, threat notes                       |
-| [PRIVACY.md](docs/PRIVACY.md)           | What is stored, consent model, retention                        |
+| Симптом                                                    | Причина и что делать                                                                                                                                                 |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API падает при старте с ошибкой конфигурации               | Секрет отсутствует или слишком короткий. Валидатор называет переменную — это намеренный быстрый отказ.                                                               |
+| Локальный прогон тестов весь в 429                         | Собственный рейт-лимитер API. Для e2e поднимайте его с `RATE_LIMIT_MAX=100000 AUTH_RATE_LIMIT_MAX=100000`.                                                           |
+| Все e2e-тесты падают моментально                           | `E2E_NO_SERVER=1` при отсутствии слушающих серверов. Уберите флаг и дайте Playwright поднять их сам.                                                                 |
+| Устаревшие данные после `db:seed`                          | Кэш от предыдущего прогона. Сид теперь сам сбрасывает Redis; если вы в середине отладки, сбросьте префиксы кэша.                                                     |
+| Дев-сервер игнорирует изменённые переменные окружения      | Порт держит осиротевший `tsx watch`. Найдите его через `fuser -n tcp 4000` и убейте группу процессов — поиск по имени команды может убить вашу собственную оболочку. |
+| `vue-tsc` выдаёт бессмысленные синтаксические ошибки в SFC | Закрывающий тег `script`, написанный буквально внутри комментария в блоке script, преждевременно закрывает этот блок. Перепишите комментарий.                        |
+| `pnpm build` падает на пакете                              | Пакеты подключаются как исходники и не имеют скрипта сборки; корневой скрипт использует `--if-present`.                                                              |
+| Edge отдаёт 403 на видео                                   | Секрет `secure_link` в nginx не совпадает с `VIDEO_SIGNING_KEY` либо в подписанном пути нет префикса `/vod`.                                                         |
+| Миграция падает на `pg_trgm`                               | Расширение нужно создавать с `WITH SCHEMA public` и ссылаться на него как `public.gin_trgm_ops`, чтобы оно разрешалось внутри тестовой схемы.                        |
 
-## Licence
+---
 
-MIT for the application code. Content is the operator's responsibility.
+## Документация
+
+| Документ                                | Содержание                                                                  |
+| --------------------------------------- | --------------------------------------------------------------------------- |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Сервисы, путь запроса, абстракции провайдеров, кэширование, масштабирование |
+| [API.md](docs/API.md)                   | Все эндпоинты, полезные нагрузки, коды ошибок                               |
+| [DATABASE.md](docs/DATABASE.md)         | Модели, связи, индексы, миграции                                            |
+| [DEPLOYMENT.md](docs/DEPLOYMENT.md)     | Docker, Nginx, масштабирование, бэкапы, эксплуатация                        |
+| [ADVERTISING.md](docs/ADVERTISING.md)   | Места, провайдеры, политика частоты, воронка событий                        |
+| [VIDEO.md](docs/VIDEO.md)               | Конвейер воспроизведения, провайдеры, подписанные URL, лестница качества    |
+| [SECURITY.md](docs/SECURITY.md)         | Модель аутентификации, RBAC, усиление защиты, заметки об угрозах            |
+| [PRIVACY.md](docs/PRIVACY.md)           | Что хранится, модель согласий, сроки хранения                               |
+
+Документы в `docs/` пока на английском. Скажите, если нужно перевести и их.
+
+## Лицензия
+
+MIT для кода приложения. За контент отвечает оператор платформы.
