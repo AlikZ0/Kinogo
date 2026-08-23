@@ -1,0 +1,58 @@
+# syntax=docker/dockerfile:1.7
+# ============================================================================
+# StreamBox admin (Nuxt, SPA)
+#
+# The admin panel is a client-rendered SPA served by Nitro. It is a separate
+# image so the back office can be deployed behind its own network policy.
+# ============================================================================
+
+ARG NODE_VERSION=22-alpine
+
+FROM node:${NODE_VERSION} AS deps
+RUN corepack enable && apk add --no-cache libc6-compat
+WORKDIR /repo
+COPY pnpm-workspace.yaml pnpm-lock.yaml package.json .npmrc ./
+COPY packages/types/package.json packages/types/
+COPY packages/config/package.json packages/config/
+COPY packages/validation/package.json packages/validation/
+COPY packages/ui/package.json packages/ui/
+COPY apps/admin/package.json apps/admin/
+# `nuxt prepare` runs from the postinstall hook and needs the app present.
+COPY apps/admin/nuxt.config.ts apps/admin/
+RUN pnpm install --frozen-lockfile --filter @streambox/admin... --ignore-scripts
+
+FROM deps AS build
+WORKDIR /repo
+COPY tsconfig.base.json ./
+COPY packages ./packages
+COPY apps/admin ./apps/admin
+# Baked into the client bundle at build time — these are public values only.
+ARG NUXT_PUBLIC_API_BASE=http://localhost:4000
+ARG NUXT_PUBLIC_SITE_URL=http://localhost:3000
+ARG NUXT_PUBLIC_ADMIN_URL=http://localhost:3001
+ARG NUXT_PUBLIC_SITE_NAME=StreamBox
+ARG NUXT_PUBLIC_AD_PROVIDER=mock
+ARG NUXT_PUBLIC_AD_CLIENT_ID=
+ARG NUXT_PUBLIC_CONSENT_REQUIRED=true
+ARG NUXT_PUBLIC_ANALYTICS_ENABLED=true
+ENV NUXT_PUBLIC_API_BASE=$NUXT_PUBLIC_API_BASE \
+    NUXT_PUBLIC_SITE_URL=$NUXT_PUBLIC_SITE_URL \
+    NUXT_PUBLIC_SITE_NAME=$NUXT_PUBLIC_SITE_NAME \
+    NUXT_PUBLIC_AD_PROVIDER=$NUXT_PUBLIC_AD_PROVIDER \
+    NUXT_PUBLIC_AD_CLIENT_ID=$NUXT_PUBLIC_AD_CLIENT_ID \
+    NUXT_PUBLIC_CONSENT_REQUIRED=$NUXT_PUBLIC_CONSENT_REQUIRED \
+    NUXT_PUBLIC_ANALYTICS_ENABLED=$NUXT_PUBLIC_ANALYTICS_ENABLED
+RUN pnpm --filter @streambox/admin build
+
+FROM node:${NODE_VERSION} AS runtime
+RUN apk add --no-cache curl \
+ && addgroup -g 1001 streambox \
+ && adduser -D -u 1001 -G streambox streambox
+WORKDIR /app
+ENV NODE_ENV=production NITRO_PORT=3001 NITRO_HOST=0.0.0.0
+COPY --from=build --chown=streambox:streambox /repo/apps/admin/.output ./.output
+USER streambox
+EXPOSE 3001
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:3001/ || exit 1
+CMD ["node", ".output/server/index.mjs"]

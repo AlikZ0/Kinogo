@@ -1,0 +1,43 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# env — never commit real secrets
+.env
+.env.*
+!.env.example
+
+# build output
+dist/
+.output/
+.nuxt/
+.nitro/
+.cache/
+build/
+coverage/
+*.tsbuildinfo
+
+# prisma
+apps/api/prisma/*.db
+apps/api/prisma/migrations/dev.db*
+
+# logs
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# editors / os
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# tests
+playwright-report/
+test-results/
+blob-report/
+
+# local uploads (dev StorageProvider)
+storage/
+apps/api/storage/
